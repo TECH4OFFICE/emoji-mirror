@@ -2,7 +2,7 @@
 <html lang="en-GB">
 <head>
 <meta charset="utf-8">
-<title>Emoji Mirror (trial 2)</title>
+<title>Emoji Mirror (trial 3)</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#101418">
@@ -41,14 +41,14 @@
 <div id="hint">Looking for your face...</div>
 
 <div id="diag">
-  <div>Trial 2. Speed: <b id="dFps">0</b> (average <b id="dAvg">0</b>)</div>
-  <div>Face: <b id="dFace">no</b>. Mouth: <b id="dMouth">closed</b></div>
+  <div>Trial 3. Speed: <b id="dFps">0</b> (average <b id="dAvg">0</b>)</div>
+  <div>Face: <b id="dFace">no</b>. Mouth: <b id="dMouth">0</b> (top <b id="dPeak">0</b>)</div>
 </div>
 
 <div id="start">
   <div class="big">&#x1F996;</div>
   <h1>Emoji Mirror</h1>
-  <p>Trial 2: the 3D dinosaur</p>
+  <p>Trial 3: the 3D dinosaur</p>
   <p>The picture stays on this phone. Nothing is sent anywhere.</p>
   <button id="go" type="button">Start</button>
 </div>
@@ -302,7 +302,7 @@ window.JEELIZFACEFILTER = JEELIZFACEFILTER;
   'use strict';
 
   var SHOW_ABOVE = 0.6;      // how sure the tracker must be before the head shows
-  var HEAD_SIZE = 1.62;      // head size compared with the tracked face
+  var HEAD_SIZE = 1.45;      // head size compared with the tracked face
   var HEAD_UP = 0.10;        // nudge the head up or down
   var HEAD_BACK = -0.15;     // nudge the head towards or away from the camera
   var JAW_MAX = 0.62;        // how far the jaw drops, in radians
@@ -324,6 +324,8 @@ window.JEELIZFACEFILTER = JEELIZFACEFILTER;
   var pop = 0;               // 0 hidden, 1 fully shown
   var jaw = 0, tongue = 0, browUp = 0, browDown = 0, smile = 0;
   var nextBlink = 0, blinkUntil = 0;
+  var filters = null, lastPoseTime = 0;
+  var mouthPeak = 0, mouthNow = 0;
   var frames = 0, lastTick = 0, fpsNow = 0, fpsSum = 0, fpsCount = 0, startedAt = 0;
 
   function showMessage(text) {
@@ -463,10 +465,11 @@ window.JEELIZFACEFILTER = JEELIZFACEFILTER;
     dino.jaw.rotation.x = JAW_MAX * jaw;
 
     // the tongue slides forward and droops over the teeth
-    dino.tongue.position.z = 0.35 + 0.30 * tongue;
-    dino.tongue.position.y = 0.03 + 0.06 * tongue;
-    dino.tongue.rotation.x = 0.36 * tongue;
-    dino.tongue.scale.set(1, 1, 1 + 0.10 * tongue);
+    dino.tongue.position.z = 0.35 + 0.40 * tongue;
+    dino.tongue.position.y = 0.03 + 0.07 * tongue;
+    dino.tongue.rotation.x = 0.40 * tongue;
+    dino.tongue.rotation.y = 0.22 * tongue * Math.sin(now / 130);
+    dino.tongue.scale.set(1, 1, 1 + 0.15 * tongue);
 
     if (now > nextBlink) { blinkUntil = now + 130; nextBlink = now + 2400 + Math.random() * 2600; }
     var open = (now < blinkUntil) ? 0.12 : 1;
@@ -520,6 +523,31 @@ window.JEELIZFACEFILTER = JEELIZFACEFILTER;
 
   function ease(current, target, rate) { return current + (target - current) * rate; }
 
+  // Steadies a shaky reading. Holds still when he is still, keeps up when he moves fast.
+  function makeFilter(minCutoff, beta) {
+    var x = null, dx = 0;
+    function alpha(cutoff, dt) { var tau = 1 / (2 * Math.PI * cutoff); return 1 / (1 + tau / dt); }
+    return function (value, dt) {
+      if (x === null) { x = value; return x; }
+      var rawDx = (value - x) / dt;
+      dx += (rawDx - dx) * alpha(1.0, dt);
+      x += (value - x) * alpha(minCutoff + beta * Math.abs(dx), dt);
+      return x;
+    };
+  }
+
+  function steady(st) {
+    var now = performance.now();
+    var dt = lastPoseTime ? Math.min(0.1, Math.max(0.004, (now - lastPoseTime) / 1000)) : 1 / 60;
+    lastPoseTime = now;
+    if (!filters) {
+      filters = { x: makeFilter(1.2, 6), y: makeFilter(1.2, 6), s: makeFilter(0.8, 4),
+                  rx: makeFilter(0.9, 2.2), ry: makeFilter(0.9, 2.2), rz: makeFilter(0.9, 2.2) };
+    }
+    return { x: filters.x(st.x, dt), y: filters.y(st.y, dt), s: filters.s(st.s, dt),
+             rx: filters.rx(st.rx, dt), ry: filters.ry(st.ry, dt), rz: filters.rz(st.rz, dt) };
+  }
+
   function smoothstep(lo, hi, v) {
     var t = Math.max(0, Math.min(1, (v - lo) / (hi - lo)));
     return t * t * (3 - 2 * t);
@@ -528,22 +556,29 @@ window.JEELIZFACEFILTER = JEELIZFACEFILTER;
   // place the head from a tracker reading and draw it
   function drawHead(found, st, expr) {
     var now = Date.now();
-    var mouth = expr[0] || 0;
+    var raw = expr[0] || 0;
+
+    // every face reads differently, so stretch the reading to fit his widest mouth
+    if (found) { mouthPeak = Math.max(mouthPeak * 0.9997, raw); }
+    var mouth = Math.min(1, raw / Math.max(0.45, mouthPeak * 0.92));
+    mouthNow = raw;
 
     pop = ease(pop, found ? 1 : 0, found ? 0.3 : 0.4);
     jaw = ease(jaw, found ? mouth : 0, 0.5);
-    tongue = ease(tongue, found ? smoothstep(0.55, 0.9, mouth) : 0, 0.35);
+    tongue = ease(tongue, found ? smoothstep(0.5, 0.82, mouth) : 0, 0.3);
     smile = ease(smile, expr[1] || 0, 0.3);
     browDown = ease(browDown, expr[2] || 0, 0.3);
     browUp = ease(browUp, expr[3] || 0, 0.3);
 
     if (found) {
+      if (!PREVIEW) { st = steady(st); }
       var tanY = Math.tan(camera.fov * Math.PI / 360);
       var tanX = tanY * camera.aspect;
       var dist = 1 / (2 * st.s * tanX);
       follower.position.set(st.x * dist * tanX, st.y * dist * tanY, -dist - 0.5);
       follower.rotation.set(st.rx, st.ry, st.rz, 'XYZ');
     }
+    else { filters = null; lastPoseTime = 0; }
     follower.visible = pop > 0.03;
     follower.scale.setScalar(Math.max(0.001, pop));
     poseDino(now);
@@ -563,7 +598,8 @@ window.JEELIZFACEFILTER = JEELIZFACEFILTER;
       document.getElementById('dAvg').textContent = fpsCount ? Math.round(fpsSum / fpsCount) : fpsNow;
     }
     document.getElementById('dFace').textContent = found ? 'yes' : 'no';
-    document.getElementById('dMouth').textContent = !found ? 'closed' : (mouth > 0.75 ? 'WIDE' : (mouth > 0.4 ? 'open' : 'closed'));
+    document.getElementById('dMouth').textContent = found ? Math.round(mouthNow * 100) : 0;
+    document.getElementById('dPeak').textContent = Math.round(mouthPeak * 100);
   }
 
   // ---------- live camera ----------
@@ -636,7 +672,7 @@ window.JEELIZFACEFILTER = JEELIZFACEFILTER;
       var st = { x: 0, y: 0, s: num('s', 0.42), rx: num('rx', 0.12 * Math.sin(t * 0.7)), ry: num('ry', 0.7 * Math.sin(t * 0.9)), rz: num('rz', 0) };
       var m = num('m', 0.5 + 0.5 * Math.sin(t * 1.6));
       var expr = [m, num('smile', 0), num('frown', 0), num('raise', 0)];
-      if (fixed) { pop = 1; jaw = m; tongue = smoothstep(0.55, 0.9, m); browDown = expr[2]; browUp = expr[3]; smile = expr[1]; nextBlink = Date.now() + 99999; }
+      if (fixed) { pop = 1; mouthPeak = 1 / 0.92; jaw = m; tongue = smoothstep(0.5, 0.82, m); browDown = expr[2]; browUp = expr[3]; smile = expr[1]; nextBlink = Date.now() + 99999; }
       drawHead(true, st, expr);
       window.__frames = (window.__frames || 0) + 1;
       requestAnimationFrame(loop);
