@@ -2,7 +2,7 @@
 <html lang="en-GB">
 <head>
 <meta charset="utf-8">
-<title>Emoji Mirror (trial 7)</title>
+<title>Emoji Mirror (trial 9)</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <!-- The page may only fetch files from its own address. Any attempt to contact another server is blocked by the browser. -->
@@ -44,16 +44,16 @@
 <div id="hint">Looking for your face...</div>
 
 <div id="diag">
-  <div>Trial 7. Speed: <b id="dFps">0</b> (average <b id="dAvg">0</b>)</div>
+  <div>Trial 9. Screen: <b id="dFps">0</b> (average <b id="dAvg">0</b>). Tracker: <b id="dTrk">0</b></div>
   <div>Face: <b id="dFace">no</b>. Mouth: <b id="dMouth">0</b> (top <b id="dPeak">0</b>)</div>
-  <div>Eyes: <b id="dEyes">0 / 0</b>. Brows: <b id="dBrows">0</b>. Side: <b id="dSide">0</b></div>
-  <div>Camera: <b id="dCam">?</b>. Tracker: <b id="dMode">?</b></div>
+  <div>Eyes: <b id="dEyes">0 / 0</b> (rest <b id="dRest">0</b>, top <b id="dTop">0</b>). Brows: <b id="dBrows">0</b>. Side: <b id="dSide">0</b></div>
+  <div>Camera: <b id="dCam">?</b>. Mode: <b id="dMode">?</b></div>
 </div>
 
 <div id="start">
   <div class="big">&#x1F996;</div>
   <h1>Emoji Mirror</h1>
-  <p>Trial 7: the neck now stays put</p>
+  <p>Trial 9: smoother, faster, head higher</p>
   <p>The picture stays on this phone. Nothing is sent anywhere.</p>
   <button id="go" type="button">Start</button>
 </div>
@@ -82,10 +82,11 @@ window.Vision = exports; })();
 
   // Sizes are in centimetres, because the tracker reports the head in real-world units.
   var HEAD_SIZE = 24.0;                  // width of the dinosaur head, roughly
-  var HEAD_OFFSET = [0, 2.0, -4.0];      // where the middle of the head sits: across, up, back
+  var HEAD_OFFSET = [0, 5.5, -4.0];      // where the middle of the head sits: across, up, back
   var MODEL_CENTRE = [0, 0.33, -0.12];   // the point of the model that sits there
   var JAW_WIDE = 1.35;                   // 1 is the mouth as modelled, more opens it wider
   var NECK = { pivot: [0, -0.18, -0.16], hold: 0.92, bands: 16 };   // where the neck bends from, and how firmly its base stays put
+  var TRACK_WIDTH = 480;                 // the tracker reads a small copy of the picture, which is much faster
   var TRACKER_FOV = 63;                  // the tracker's own camera angle, so the head lines up with the picture
 
   var cam = document.getElementById('cam');
@@ -105,9 +106,15 @@ window.Vision = exports; })();
   var pop = 0;
   // what the face is doing, each from 0 to 1 (side runs from -1 to 1)
   var S = { jaw: 0, tongue: 0, side: 0, blinkL: 0, blinkR: 0, browUpL: 0, browUpR: 0, browDownL: 0, browDownR: 0, cheek: 0 };
+  // T holds where each of those is heading, set by the tracker. S glides towards T on every screen frame.
+  var T = { jaw: 0, tongue: 0, side: 0, blinkL: 0, blinkR: 0, browUpL: 0, browUpR: 0, browDownL: 0, browDownR: 0, cheek: 0 };
+  var RATE = { jaw: 26, tongue: 12, side: 10, blinkL: 40, blinkR: 40, browUpL: 16, browUpR: 16, browDownL: 16, browDownR: 16, cheek: 12 };
   var mouthPeak = 0, mouthNow = 0, raw = {};
-  var filters = null, lastPoseTime = 0, lastVideoTime = -1;
-  var frames = 0, lastTick = 0, fpsNow = 0, fpsSum = 0, fpsCount = 0, startedAt = 0;
+  var eyeRest = { L: null, R: null }, eyeTop = { L: 0, R: 0 };
+  var filters = null, lastPoseTime = 0, lastVideoTime = -1, lastScreenTime = 0;
+  var faceFound = false, haveTarget = false, targetPos = null, targetQuat = null;
+  var trackCanvas = null, trackCtx = null;
+  var frames = 0, trackFrames = 0, lastTick = 0, fpsNow = 0, fpsSum = 0, fpsCount = 0, startedAt = 0;
 
   function showMessage(text) { msg.textContent = text; msg.style.display = 'block'; }
 
@@ -424,91 +431,127 @@ window.Vision = exports; })();
 
   // matrix: the tracker's 16 numbers for where the head is and how it is turned
   function placeHead(matrix) {
-    if (!tmpM) { tmpM = new THREE.Matrix4(); tmpP = new THREE.Vector3(); tmpQ = new THREE.Quaternion(); tmpS = new THREE.Vector3(); tmpE = new THREE.Euler(); }
+    if (!tmpM) {
+      tmpM = new THREE.Matrix4(); tmpP = new THREE.Vector3(); tmpQ = new THREE.Quaternion(); tmpS = new THREE.Vector3(); tmpE = new THREE.Euler();
+      targetPos = new THREE.Vector3(); targetQuat = new THREE.Quaternion();
+    }
     tmpM.fromArray(matrix);
     tmpM.decompose(tmpP, tmpQ, tmpS);
     tmpE.setFromQuaternion(tmpQ, 'XYZ');
     var now = performance.now();
-    var dt = lastPoseTime ? clamp((now - lastPoseTime) / 1000, 0.004, 0.1) : 1 / 60;
+    var dt = lastPoseTime ? clamp((now - lastPoseTime) / 1000, 0.004, 0.1) : 1 / 30;
     lastPoseTime = now;
     if (!filters) {
       filters = { x: makeFilter(1.2, 0.30), y: makeFilter(1.2, 0.30), z: makeFilter(0.9, 0.20),
                   rx: makeFilter(0.9, 2.2), ry: makeFilter(0.9, 2.2), rz: makeFilter(0.9, 2.2) };
     }
-    follower.position.set(filters.x(tmpP.x, dt), filters.y(tmpP.y, dt), filters.z(tmpP.z, dt));
-    follower.rotation.set(filters.rx(tmpE.x, dt), filters.ry(tmpE.y, dt), filters.rz(tmpE.z, dt), 'XYZ');
+    targetPos.set(filters.x(tmpP.x, dt), filters.y(tmpP.y, dt), filters.z(tmpP.z, dt));
+    tmpE.set(filters.rx(tmpE.x, dt), filters.ry(tmpE.y, dt), filters.rz(tmpE.z, dt), 'XYZ');
+    targetQuat.setFromEuler(tmpE);
+    if (!haveTarget) { follower.position.copy(targetPos); follower.quaternion.copy(targetQuat); haveTarget = true; }
     raw.scale = tmpS.x;
   }
 
-  // scores: the tracker's named expression readings, each from 0 to 1
+  // Everyone's eyes read differently when open, so learn this face's resting level and its fully shut level.
+  function blinkAmount(side, value) {
+    if (eyeRest[side] === null) { eyeRest[side] = value; }
+    eyeRest[side] = Math.min(eyeRest[side] + 0.0006, value);                 // follows the lowest recent reading
+    eyeTop[side] = Math.max(eyeTop[side] - 0.0002, value);                   // remembers the highest
+    var range = Math.max(0.22, (eyeTop[side] - eyeRest[side]) * 0.9);
+    return smoothstep(0.45, 0.85, (value - eyeRest[side]) / range);
+  }
+
+  // scores: the tracker's named expression readings, each from 0 to 1. This sets where the face is heading.
   function readFace(found, sc) {
     var jawRaw = found ? (sc.jawOpen || 0) : 0;
     if (found) { mouthPeak = Math.max(mouthPeak * 0.9997, jawRaw); }
-    var mouth = Math.min(1, jawRaw / Math.max(0.40, mouthPeak * 0.92));
+    var mouth = Math.min(1, jawRaw / Math.max(0.30, mouthPeak * 0.92));
     mouthNow = jawRaw;
     var sideRaw = found ? clamp((((sc.mouthLeft || 0) + 0.6 * (sc.jawLeft || 0)) - ((sc.mouthRight || 0) + 0.6 * (sc.jawRight || 0))) * 2.4, -1, 1) : 0;
     var upIn = sc.browInnerUp || 0;
-    S.jaw = ease(S.jaw, mouth, 0.5);
-    S.tongue = ease(S.tongue, smoothstep(0.5, 0.82, mouth), 0.3);
-    S.side = ease(S.side, sideRaw, 0.25);
-    S.blinkL = ease(S.blinkL, found ? smoothstep(0.25, 0.60, sc.eyeBlinkLeft || 0) : 0, 0.6);
-    S.blinkR = ease(S.blinkR, found ? smoothstep(0.25, 0.60, sc.eyeBlinkRight || 0) : 0, 0.6);
-    S.browUpL = ease(S.browUpL, found ? smoothstep(0.08, 0.65, Math.max(upIn, sc.browOuterUpLeft || 0) + 0.5 * (sc.eyeWideLeft || 0)) : 0, 0.35);
-    S.browUpR = ease(S.browUpR, found ? smoothstep(0.08, 0.65, Math.max(upIn, sc.browOuterUpRight || 0) + 0.5 * (sc.eyeWideRight || 0)) : 0, 0.35);
-    S.browDownL = ease(S.browDownL, found ? smoothstep(0.10, 0.60, sc.browDownLeft || 0) : 0, 0.35);
-    S.browDownR = ease(S.browDownR, found ? smoothstep(0.10, 0.60, sc.browDownRight || 0) : 0, 0.35);
-    S.cheek = ease(S.cheek, found ? smoothstep(0.12, 0.55, sc.cheekPuff || 0) : 0, 0.3);
+    T.jaw = mouth;
+    T.tongue = smoothstep(0.5, 0.82, mouth);
+    T.side = sideRaw;
+    T.blinkL = found ? blinkAmount('L', sc.eyeBlinkLeft || 0) : 0;
+    T.blinkR = found ? blinkAmount('R', sc.eyeBlinkRight || 0) : 0;
+    T.browUpL = found ? smoothstep(0.08, 0.65, Math.max(upIn, sc.browOuterUpLeft || 0) + 0.5 * (sc.eyeWideLeft || 0)) : 0;
+    T.browUpR = found ? smoothstep(0.08, 0.65, Math.max(upIn, sc.browOuterUpRight || 0) + 0.5 * (sc.eyeWideRight || 0)) : 0;
+    T.browDownL = found ? smoothstep(0.10, 0.60, sc.browDownLeft || 0) : 0;
+    T.browDownR = found ? smoothstep(0.10, 0.60, sc.browDownRight || 0) : 0;
+    T.cheek = found ? smoothstep(0.12, 0.55, sc.cheekPuff || 0) : 0;
     raw.blinkL = sc.eyeBlinkLeft || 0; raw.blinkR = sc.eyeBlinkRight || 0; raw.brow = Math.max(upIn, sc.browOuterUpLeft || 0, sc.browOuterUpRight || 0); raw.side = sideRaw;
   }
 
-  function drawScene(found) {
-    pop = ease(pop, found ? 1 : 0, found ? 0.3 : 0.4);
-    if (!found) { filters = null; lastPoseTime = 0; }
+  // Runs on every screen frame, whether or not the tracker has a new reading, so movement stays smooth.
+  function drawScene(dt) {
+    var key, k;
+    for (key in S) { k = 1 - Math.exp(-dt * RATE[key]); S[key] += (T[key] - S[key]) * k; }
+    if (faceFound && haveTarget) {
+      k = 1 - Math.exp(-dt * 30);
+      follower.position.lerp(targetPos, k);
+      follower.quaternion.slerp(targetQuat, k);
+    }
+    pop += ((faceFound ? 1 : 0) - pop) * (1 - Math.exp(-dt * (faceFound ? 18 : 24)));
     follower.visible = pop > 0.03;
     follower.scale.setScalar(Math.max(0.001, pop));
     poseDino(Date.now());
     renderer.render(scene, camera);
   }
 
-  function updateDiag(found) {
+  function updateDiag() {
     var now = Date.now();
     frames++;
     if (!lastTick) { lastTick = now; startedAt = now; }
     if (now - lastTick >= 1000) {
       fpsNow = Math.round(frames * 1000 / (now - lastTick));
-      frames = 0; lastTick = now;
+      document.getElementById('dTrk').textContent = Math.round(trackFrames * 1000 / (now - lastTick));
+      frames = 0; trackFrames = 0; lastTick = now;
       if (now - startedAt > 3000) { fpsSum += fpsNow; fpsCount++; }
       document.getElementById('dFps').textContent = fpsNow;
       document.getElementById('dAvg').textContent = fpsCount ? Math.round(fpsSum / fpsCount) : fpsNow;
+      document.getElementById('dFace').textContent = faceFound ? 'yes' : 'no';
+      document.getElementById('dMouth').textContent = faceFound ? Math.round(mouthNow * 100) : 0;
+      document.getElementById('dPeak').textContent = Math.round(mouthPeak * 100);
+      document.getElementById('dEyes').textContent = Math.round((raw.blinkL || 0) * 100) + ' / ' + Math.round((raw.blinkR || 0) * 100);
+      document.getElementById('dRest').textContent = Math.round(((eyeRest.L || 0) + (eyeRest.R || 0)) * 50);
+      document.getElementById('dTop').textContent = Math.round(Math.max(eyeTop.L, eyeTop.R) * 100);
+      document.getElementById('dBrows').textContent = Math.round((raw.brow || 0) * 100);
+      document.getElementById('dSide').textContent = Math.round((raw.side || 0) * 100);
     }
-    document.getElementById('dFace').textContent = found ? 'yes' : 'no';
-    document.getElementById('dMouth').textContent = found ? Math.round(mouthNow * 100) : 0;
-    document.getElementById('dPeak').textContent = Math.round(mouthPeak * 100);
-    document.getElementById('dEyes').textContent = Math.round((raw.blinkL || 0) * 100) + ' / ' + Math.round((raw.blinkR || 0) * 100);
-    document.getElementById('dBrows').textContent = Math.round((raw.brow || 0) * 100);
-    document.getElementById('dSide').textContent = Math.round((raw.side || 0) * 100);
   }
 
   // ---------- live camera and tracker ----------
 
-  function trackLoop() {
-    requestAnimationFrame(trackLoop);
-    if (cam.readyState < 2 || !landmarker) { return; }
-    if (cam.currentTime === lastVideoTime) { return; }
-    lastVideoTime = cam.currentTime;
-    var res = landmarker.detectForVideo(cam, performance.now());
+  function track(now) {
+    trackCtx.drawImage(cam, 0, 0, trackCanvas.width, trackCanvas.height);
+    var res = landmarker.detectForVideo(trackCanvas, now);
     var found = !!(res && res.faceLandmarks && res.faceLandmarks.length && res.facialTransformationMatrixes && res.facialTransformationMatrixes.length);
     var scores = {};
     if (found) {
       placeHead(res.facialTransformationMatrixes[0].data);
       var cats = (res.faceBlendshapes && res.faceBlendshapes[0]) ? res.faceBlendshapes[0].categories : [];
       for (var i = 0; i < cats.length; i++) { scores[cats[i].categoryName] = cats[i].score; }
+    } else {
+      filters = null; lastPoseTime = 0; haveTarget = false;
     }
+    faceFound = found;
     readFace(found, scores);
-    drawScene(found);
-    hint.style.display = (pop < 0.3) ? 'block' : 'none';
-    updateDiag(found);
+    trackFrames++;
     window.__live = { found: found, scores: scores, scale: raw.scale, pos: follower.position.toArray(), rot: [follower.rotation.x, follower.rotation.y, follower.rotation.z] };
+  }
+
+  function screenLoop() {
+    requestAnimationFrame(screenLoop);
+    var now = performance.now();
+    var dt = lastScreenTime ? clamp((now - lastScreenTime) / 1000, 0.002, 0.1) : 1 / 60;
+    lastScreenTime = now;
+    if (landmarker && cam.readyState >= 2 && cam.currentTime !== lastVideoTime) {
+      lastVideoTime = cam.currentTime;
+      track(now);
+    }
+    drawScene(dt);
+    hint.style.display = (pop < 0.3) ? 'block' : 'none';
+    updateDiag();
   }
 
   function makeTracker(useGpu) {
@@ -537,6 +580,10 @@ window.Vision = exports; })();
       .then(function () {
         videoAspect = cam.videoWidth / cam.videoHeight;
         document.getElementById('dCam').textContent = cam.videoWidth + ' x ' + cam.videoHeight;
+        trackCanvas = document.createElement('canvas');
+        trackCanvas.width = Math.min(TRACK_WIDTH, cam.videoWidth);
+        trackCanvas.height = Math.round(trackCanvas.width / videoAspect);
+        trackCtx = trackCanvas.getContext('2d', { willReadFrequently: true });
         sizeCanvases();
         goButton.textContent = 'Loading the tracker...';
         var useGpu = params.gpu === '1';
@@ -551,7 +598,7 @@ window.Vision = exports; })();
         landmarker = lm;
         startScreen.style.display = 'none';
         diag.style.display = 'block';
-        trackLoop();
+        screenLoop();
       })
       .catch(function (err) {
         var name = err && err.name ? err.name : '';
