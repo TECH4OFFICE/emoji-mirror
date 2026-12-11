@@ -2,7 +2,7 @@
 <html lang="en-GB">
 <head>
 <meta charset="utf-8">
-<title>Emoji Mirror (trial 12)</title>
+<title>Emoji Mirror (trial 13)</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <!-- The page may only fetch files from its own address. Any attempt to contact another server is blocked by the browser. -->
@@ -102,7 +102,7 @@
 <div id="bar"></div>
 
 <div id="diag" class="small">
-  <div>Trial 12. Screen: <b id="dFps">0</b> (average <b id="dAvg">0</b>). Tracker: <b id="dTrk">0</b></div>
+  <div>Trial 13. Screen: <b id="dFps">0</b> (average <b id="dAvg">0</b>). Tracker: <b id="dTrk">0</b></div>
   <div>Face: <b id="dFace">no</b>. Mouth: <b id="dMouth">0</b> (top <b id="dPeak">0</b>)</div>
   <div>Eyes: <b id="dEyes">0 / 0</b> (rest <b id="dRest">0</b>, top <b id="dTop">0</b>). Brows: <b id="dBrows">0</b>. Side: <b id="dSide">0</b></div>
   <div>Camera: <b id="dCam">?</b>. Mode: <b id="dMode">?</b>. Album: <b id="dAlbum">0</b>. Clips: <b id="dClip">?</b></div>
@@ -145,7 +145,7 @@
 <div id="start">
   <div class="big">&#x1F996;</div>
   <h1>Emoji Mirror</h1>
-  <p>Trial 12: mix your own face</p>
+  <p>Trial 13: mix your own face</p>
   <p>The picture stays on this phone. Nothing is sent anywhere. Photos and clips stay in this page until a grown-up saves them.</p>
   <button id="go" type="button">Start</button>
 </div>
@@ -1234,10 +1234,22 @@ window.Vision = exports; })();
     updateDiag();
   }
 
+  // The tracker's files sit either next to this page or in the dino folder beside it.
+  // The page looks in both, so it works whichever of the two places it is uploaded to.
+  function findTrackerFolder() {
+    return fetch('face_landmarker.task', { method: 'HEAD', cache: 'no-store' })
+      .then(function (r) { return r.ok ? '.' : 'dino'; })
+      .catch(function () { return 'dino'; });
+  }
+
   function makeTracker(useGpu) {
-    return Vision.FilesetResolver.forVisionTasks('.').then(function (files) {
+    var folder = '.';
+    return findTrackerFolder().then(function (f) {
+      folder = f;
+      return Vision.FilesetResolver.forVisionTasks(folder);
+    }).then(function (files) {
       return Vision.FaceLandmarker.createFromOptions(files,
-      { baseOptions: { modelAssetPath: 'face_landmarker.task', delegate: useGpu ? 'GPU' : 'CPU' },
+      { baseOptions: { modelAssetPath: folder + '/face_landmarker.task', delegate: useGpu ? 'GPU' : 'CPU' },
         runningMode: 'VIDEO', numFaces: 1, outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true });
     });
   }
