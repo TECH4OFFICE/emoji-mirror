@@ -2,7 +2,7 @@
 <html lang="en-GB">
 <head>
 <meta charset="utf-8">
-<title>Emoji Mirror (trial 12)</title>
+<title>Emoji Mirror (trial 11)</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <!-- The page may only fetch files from its own address. Any attempt to contact another server is blocked by the browser. -->
@@ -25,12 +25,6 @@
   #go { margin-top: 22px; font-size: 26px; font-weight: 700; color: #101418; background: #ffd23f; border: 0;
     border-radius: 40px; padding: 18px 54px; -webkit-appearance: none; appearance: none; }
   #go:active { background: #e6b800; }
-  #tabs { position: fixed; left: 0; right: 0; height: 34px; z-index: 3; display: none; text-align: center; white-space: nowrap; overflow-x: auto; }
-  #tabs button { height: 30px; margin: 2px 2px; padding: 0 11px; border-radius: 15px; border: 0; font-size: 15px; font-weight: 700; color: #fff;
-    background: rgba(40,46,52,0.78); -webkit-appearance: none; appearance: none; position: relative; }
-  #tabs button.on, #tabs button.on.has { background: #ffd23f; color: #101418; }
-  #tabs button.has:after { content: ''; position: absolute; right: 3px; top: 2px; width: 8px; height: 8px; border-radius: 50%; background: #ffd23f; }
-  #tabs button.on.has:after { background: #101418; }
   #bar { position: fixed; left: 0; right: 0; z-index: 3; display: none; overflow-x: auto; white-space: nowrap;
     -webkit-overflow-scrolling: touch; padding: 6px 8px; }
   #bar button { display: inline-block; width: 60px; height: 60px; margin: 0 5px; border-radius: 50%; border: 3px solid transparent;
@@ -98,11 +92,10 @@
 
 <div id="hint">Looking for your face...</div>
 
-<div id="tabs"></div>
 <div id="bar"></div>
 
-<div id="diag" class="small">
-  <div>Trial 12. Screen: <b id="dFps">0</b> (average <b id="dAvg">0</b>). Tracker: <b id="dTrk">0</b></div>
+<div id="diag">
+  <div>Trial 11. Screen: <b id="dFps">0</b> (average <b id="dAvg">0</b>). Tracker: <b id="dTrk">0</b></div>
   <div>Face: <b id="dFace">no</b>. Mouth: <b id="dMouth">0</b> (top <b id="dPeak">0</b>)</div>
   <div>Eyes: <b id="dEyes">0 / 0</b> (rest <b id="dRest">0</b>, top <b id="dTop">0</b>). Brows: <b id="dBrows">0</b>. Side: <b id="dSide">0</b></div>
   <div>Camera: <b id="dCam">?</b>. Mode: <b id="dMode">?</b>. Album: <b id="dAlbum">0</b>. Clips: <b id="dClip">?</b></div>
@@ -145,7 +138,7 @@
 <div id="start">
   <div class="big">&#x1F996;</div>
   <h1>Emoji Mirror</h1>
-  <p>Trial 12: mix your own face</p>
+  <p>Trial 11: take photos and short clips</p>
   <p>The picture stays on this phone. Nothing is sent anywhere. Photos and clips stay in this page until a grown-up saves them.</p>
   <button id="go" type="button">Start</button>
 </div>
@@ -195,7 +188,12 @@ window.Vision = exports; })();
   var PREVIEW = !!params.preview;
 
   var renderer, scene, camera, follower, dino, landmarker = null;
-  var look = 'dino', parts = null, occluder = null;
+  var LOOKS = [
+    { id: 'dino', icon: '\uD83E\uDD96' }, { id: 'pig', icon: '\uD83D\uDC37' }, { id: 'dog', icon: '\uD83D\uDC36' },
+    { id: 'bunny', icon: '\uD83D\uDC30' }, { id: 'cat', icon: '\uD83D\uDC31' }, { id: 'reindeer', icon: '\uD83E\uDD8C' },
+    { id: 'disguise', icon: '\uD83E\uDD78' }, { id: 'crown', icon: '\uD83D\uDC51' }, { id: 'none', icon: '\uD83D\uDE42' }
+  ];
+  var look = 'dino', features = {}, occluder = null;
   var bar = document.getElementById('bar');
   var videoAspect = 3 / 4;
   var pop = 0;
@@ -514,19 +512,29 @@ window.Vision = exports; })();
     return g;
   }
 
-  // Every part is its own small model, so any ears can go with any nose, eyes, mouth and hat.
-  function buildParts() {
-    var P = { ears: {}, nose: {}, eyes: {}, mouth: {}, hat: {} };
-    var s, i, nose = AN.noseTip;
-    var pink = std(0xf6a5b8, 0.55), pinkDark = std(0xd9728c, 0.6), white = std(0xfafafa, 0.5), black = std(0x15171a, 0.25);
-    var RAINBOW = [0xe53935, 0xfb8c00, 0xfdd835, 0x43a047, 0x1e88e5, 0x5e35b1, 0xd81b60];
-    function part(cat, id, build) { var g = new THREE.Group(); var up = build(g); g.visible = false; P[cat][id] = { group: g, update: up || null }; }
-    function browUp(S, sd) { return sd > 0 ? S.browUpL : S.browUpR; }
-    function browDown(S, sd) { return sd > 0 ? S.browDownL : S.browDownR; }
-    function blink(S, sd) { return sd > 0 ? S.blinkL : S.blinkR; }
+  function buildTongueFlap() {
+    // a simple hanging tongue for the dog: hinged at the lower lip
+    var hinge = pivotAt(0, AN.lowerLip[1] - 0.5, AN.lowerLip[2] + 0.2);
+    var t = blob(std(0xff7f9e, 0.35), 1.45, 2.4, 0.42, 0, -2.2, 0.2);
+    var groove = blob(std(0xe9627f, 0.4), 0.12, 1.9, 0.1, 0, -1.9, 0.6);
+    hinge.add(t); hinge.add(groove);
+    return hinge;
+  }
 
-    // ---------- ears ----------
-    part('ears', 'pig', function (g) {
+  function buildFeatures() {
+    var out = {}, s, i, g, nose = AN.noseTip;
+    var pink = std(0xf6a5b8, 0.55), pinkDark = std(0xd9728c, 0.6), white = std(0xfafafa, 0.5), black = std(0x15171a, 0.25);
+
+    // ----- pig -----
+    (function () {
+      g = new THREE.Group();
+      var snout = pivotAt(nose[0], nose[1] + 0.3, nose[2] + 0.2);
+      var barrel = new THREE.Mesh(new THREE.CylinderGeometry(2.25, 2.55, 2.2, 36), pink);
+      barrel.rotation.x = Math.PI / 2; barrel.scale.set(1.12, 1, 0.95); barrel.position.z = 0.9;
+      snout.add(barrel);
+      snout.add(blob(pink, 2.5, 2.12, 0.55, 0, 0, 2.0));
+      for (s = -1; s <= 1; s += 2) { snout.add(blob(pinkDark, 0.52, 0.78, 0.3, s * 0.95, 0.05, 2.42)); }
+      g.add(snout);
       var ears = [];
       for (s = -1; s <= 1; s += 2) {
         var ear = pivotAt(s * 5.9, 10.6, -1.0);
@@ -538,26 +546,47 @@ window.Vision = exports; })();
         ear.rotation.set(0.5, 0, -s * 0.6);
         g.add(ear); ears.push({ ear: ear, side: s });
       }
-      return function (S, now) {
-        for (var k = 0; k < ears.length; k++) { ears[k].ear.rotation.x = 0.5 - 0.6 * browUp(S, ears[k].side) + 0.04 * Math.sin(now / 420 + k); }
-      };
-    });
-    part('ears', 'dog', function (g) {
-      var fur = std(0x8f5f2e, 0.75), furDark = std(0x6d4520, 0.8), ears = [];
+      out.pig = { group: g, update: function (S, now) {
+        snout.rotation.z = -0.22 * S.side;
+        snout.scale.setScalar(1 + 0.10 * S.jaw);
+        for (var k = 0; k < ears.length; k++) {
+          var up = ears[k].side > 0 ? S.browUpL : S.browUpR;
+          ears[k].ear.rotation.x = 0.5 - 0.6 * up + 0.04 * Math.sin(now / 420 + k);
+        }
+      } };
+    })();
+
+    // ----- dog -----
+    (function () {
+      g = new THREE.Group();
+      var fur = std(0x8f5f2e, 0.75), furDark = std(0x6d4520, 0.8);
+      var n = blob(black, 1.55, 1.15, 1.05, nose[0], nose[1] + 0.35, nose[2] + 0.55);
+      g.add(n);
+      g.add(blob(std(0xffffff, 0.2), 0.32, 0.2, 0.12, nose[0] - 0.5, nose[1] + 0.9, nose[2] + 1.45));
+      var ears = [];
       for (s = -1; s <= 1; s += 2) {
         var ear = pivotAt(s * 6.7, 10.4, -1.2);
         ear.add(blob(fur, 2.5, 5.4, 0.95, s * 1.3, -4.6, 0.3));
         ear.add(blob(furDark, 1.6, 4.0, 0.5, s * 1.25, -4.9, 0.9));
         g.add(ear); ears.push({ ear: ear, side: s });
       }
-      return function (S, now) {
+      var tongue = buildTongueFlap();
+      g.add(tongue);
+      out.dog = { group: g, update: function (S, now) {
         for (var k = 0; k < ears.length; k++) {
-          var sd = ears[k].side;
-          ears[k].ear.rotation.z = sd * (0.10 + 0.5 * browUp(S, sd)) + 0.05 * Math.sin(now / 500 + k * 2);
+          var sd = ears[k].side, up = sd > 0 ? S.browUpL : S.browUpR;
+          ears[k].ear.rotation.z = sd * (0.10 + 0.5 * up) + 0.05 * Math.sin(now / 500 + k * 2);
         }
-      };
-    });
-    part('ears', 'bunny', function (g) {
+        tongue.visible = S.jaw > 0.18;
+        tongue.position.y = AN.lowerLip[1] - 0.5 - 1.5 * S.jaw;
+        tongue.scale.set(1, clamp((S.jaw - 0.15) * 1.6, 0.05, 1), 1);
+        tongue.rotation.set(0.25, 0, 0.5 * S.side + 0.05 * Math.sin(now / 160));
+      } };
+    })();
+
+    // ----- bunny -----
+    (function () {
+      g = new THREE.Group();
       var ears = [];
       for (s = -1; s <= 1; s += 2) {
         var ear = pivotAt(s * 3.1, 11.8, -1.6);
@@ -565,17 +594,30 @@ window.Vision = exports; })();
         ear.add(blob(pink, 1.05, 5.0, 0.4, 0, 5.8, 0.62));
         g.add(ear); ears.push({ ear: ear, side: s });
       }
-      return function (S, now) {
-        for (var k = 0; k < ears.length; k++) {
-          var sd = ears[k].side;
-          ears[k].ear.rotation.z = -sd * (0.20 - 0.16 * browUp(S, sd) + 0.85 * browDown(S, sd));
-          ears[k].ear.rotation.x = -0.10 + 1.25 * blink(S, sd) + 0.03 * Math.sin(now / 380 + k * 2);
-          ears[k].ear.scale.y = 1 + 0.10 * browUp(S, sd);
+      g.add(blob(pink, 0.95, 0.72, 0.62, nose[0], nose[1] + 0.25, nose[2] + 0.35));
+      for (s = -1; s <= 1; s += 2) {
+        var tooth = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.45, 0.3), white);
+        tooth.position.set(s * 0.44, AN.upperLip[1] - 0.75, AN.upperLip[2] + 0.75);
+        g.add(tooth);
+        for (i = -1; i <= 1; i++) {
+          g.add(rod(white, 0.055, [s * 1.7, nose[1] - 1.1, nose[2] - 1.0], [s * 6.6, nose[1] - 1.1 + i * 1.5, nose[2] - 2.6]));
         }
-      };
-    });
-    part('ears', 'cat', function (g) {
-      var ginger = std(0xe9963a, 0.7), ears = [];
+      }
+      out.bunny = { group: g, update: function (S, now) {
+        for (var k = 0; k < ears.length; k++) {
+          var sd = ears[k].side, up = sd > 0 ? S.browUpL : S.browUpR, down = sd > 0 ? S.browDownL : S.browDownR, wink = sd > 0 ? S.blinkL : S.blinkR;
+          ears[k].ear.rotation.z = -sd * (0.20 - 0.16 * up + 0.85 * down);
+          ears[k].ear.rotation.x = -0.10 + 1.25 * wink + 0.03 * Math.sin(now / 380 + k * 2);
+          ears[k].ear.scale.y = 1 + 0.10 * up;
+        }
+      } };
+    })();
+
+    // ----- cat -----
+    (function () {
+      g = new THREE.Group();
+      var ginger = std(0xe9963a, 0.7);
+      var ears = [];
       for (s = -1; s <= 1; s += 2) {
         var ear = pivotAt(s * 5.0, 10.4, -1.2);
         var outer = new THREE.Mesh(new THREE.ConeGeometry(3.3, 6.4, 20), ginger);
@@ -586,68 +628,6 @@ window.Vision = exports; })();
         ear.rotation.z = -s * 0.32;
         g.add(ear); ears.push({ ear: ear, side: s });
       }
-      return function (S) {
-        for (var k = 0; k < ears.length; k++) {
-          var sd = ears[k].side, down = browDown(S, sd);
-          ears[k].ear.rotation.z = -sd * (0.32 + 0.6 * down - 0.15 * browUp(S, sd));
-          ears[k].ear.rotation.x = -0.35 * down;
-        }
-      };
-    });
-    part('ears', 'deer', function (g) {
-      var fur = std(0x8a5a30, 0.8), furIn = std(0xe7c9a5, 0.8), ears = [];
-      for (s = -1; s <= 1; s += 2) {
-        var ear = pivotAt(s * 6.6, 10.6, -1.6);
-        ear.add(blob(fur, 1.5, 2.9, 0.7, s * 1.9, 0.9, 0));
-        ear.add(blob(furIn, 0.85, 2.0, 0.35, s * 1.9, 0.9, 0.5));
-        ear.children[0].rotation.z = -s * 1.05; ear.children[1].rotation.z = -s * 1.05;
-        g.add(ear); ears.push({ ear: ear, side: s });
-      }
-      return function (S, now) {
-        for (var k = 0; k < ears.length; k++) { ears[k].ear.rotation.z = ears[k].side * (0.35 * browUp(S, ears[k].side) + 0.05 * Math.sin(now / 450 + k * 2)); }
-      };
-    });
-    part('ears', 'mouse', function (g) {
-      var grey = std(0x8d9299, 0.75), ears = [];
-      for (s = -1; s <= 1; s += 2) {
-        var ear = pivotAt(s * 5.6, 11.0, -1.6);
-        ear.add(blob(grey, 3.5, 3.5, 0.7, s * 1.6, 2.6, 0));
-        ear.add(blob(pink, 2.4, 2.4, 0.4, s * 1.6, 2.6, 0.5));
-        g.add(ear); ears.push({ ear: ear, side: s });
-      }
-      return function (S, now) {
-        for (var k = 0; k < ears.length; k++) { ears[k].ear.scale.setScalar(1 + 0.18 * browUp(S, ears[k].side) + 0.02 * Math.sin(now / 300 + k * 2)); }
-      };
-    });
-
-    // ---------- noses ----------
-    part('nose', 'pig', function (g) {
-      var snout = pivotAt(nose[0], nose[1] + 0.3, nose[2] + 0.2);
-      var barrel = new THREE.Mesh(new THREE.CylinderGeometry(2.25, 2.55, 2.2, 36), pink);
-      barrel.rotation.x = Math.PI / 2; barrel.scale.set(1.12, 1, 0.95); barrel.position.z = 0.9;
-      snout.add(barrel);
-      snout.add(blob(pink, 2.5, 2.12, 0.55, 0, 0, 2.0));
-      for (s = -1; s <= 1; s += 2) { snout.add(blob(pinkDark, 0.52, 0.78, 0.3, s * 0.95, 0.05, 2.42)); }
-      g.add(snout);
-      return function (S) { snout.rotation.z = -0.22 * S.side; snout.scale.setScalar(1 + 0.10 * S.jaw); };
-    });
-    part('nose', 'dog', function (g) {
-      g.add(blob(black, 1.55, 1.15, 1.05, nose[0], nose[1] + 0.35, nose[2] + 0.55));
-      g.add(blob(std(0xffffff, 0.2), 0.32, 0.2, 0.12, nose[0] - 0.5, nose[1] + 0.9, nose[2] + 1.45));
-    });
-    part('nose', 'bunny', function (g) {
-      g.add(blob(pink, 0.95, 0.72, 0.62, nose[0], nose[1] + 0.25, nose[2] + 0.35));
-      var whiskers = [];
-      for (s = -1; s <= 1; s += 2) {
-        var w = pivotAt(s * 1.7, nose[1] - 1.1, nose[2] - 1.0);
-        for (i = -1; i <= 1; i++) { w.add(rod(white, 0.055, [0, 0, 0], [s * 4.9, i * 1.5, -1.6])); }
-        g.add(w); whiskers.push({ w: w, side: s });
-      }
-      return function (S, now) {
-        for (var k = 0; k < whiskers.length; k++) { whiskers[k].w.rotation.z = whiskers[k].side * 0.12 * Math.sin(now / 140); }
-      };
-    });
-    part('nose', 'cat', function (g) {
       var catNose = new THREE.Mesh(new THREE.ConeGeometry(0.95, 0.9, 3), pinkDark);
       catNose.rotation.set(Math.PI / 2 + 0.2, 0, Math.PI);
       catNose.scale.set(1, 0.7, 1);
@@ -659,176 +639,86 @@ window.Vision = exports; })();
         for (i = -1; i <= 1; i++) { w.add(rod(white, 0.06, [0, 0, 0], [s * 5.6, i * 1.5 + 0.4, -1.2])); }
         g.add(w); whiskers.push({ w: w, side: s });
       }
-      return function (S, now) {
-        for (var k = 0; k < whiskers.length; k++) {
+      out.cat = { group: g, update: function (S, now) {
+        for (var k = 0; k < ears.length; k++) {
+          var sd = ears[k].side, down = sd > 0 ? S.browDownL : S.browDownR, up = sd > 0 ? S.browUpL : S.browUpR;
+          ears[k].ear.rotation.z = -sd * (0.32 + 0.6 * down - 0.15 * up);
+          ears[k].ear.rotation.x = -0.35 * down;
+        }
+        for (k = 0; k < whiskers.length; k++) {
           whiskers[k].w.rotation.z = whiskers[k].side * (0.10 * Math.sin(now / 300) + 0.25 * S.jaw) - 0.3 * S.side;
         }
-      };
-    });
-    part('nose', 'red', function (g) {
+      } };
+    })();
+
+    // ----- reindeer -----
+    (function () {
+      g = new THREE.Group();
+      var antler = std(0x9a6a3a, 0.8), fur = std(0x8a5a30, 0.8), furIn = std(0xe7c9a5, 0.8);
       var red = std(0xe01919, 0.22, { emissive: new THREE.Color(0xff1010), emissiveIntensity: 0.25 });
       var glow = blob(red, 1.6, 1.6, 1.6, nose[0], nose[1] + 0.35, nose[2] + 0.75);
       g.add(glow);
       g.add(blob(std(0xffffff, 0.2), 0.36, 0.26, 0.14, nose[0] - 0.55, nose[1] + 1.05, nose[2] + 2.05));
-      return function (S, now) {
+      for (s = -1; s <= 1; s += 2) {
+        var base = [s * 3.3, 12.2, -1.8];
+        g.add(rod(antler, 0.62, base, [s * 5.4, 16.2, -2.2], 0.5));
+        g.add(rod(antler, 0.5, [s * 5.4, 16.2, -2.2], [s * 6.0, 20.6, -2.6], 0.3));
+        g.add(rod(antler, 0.42, [s * 4.5, 14.5, -2.0], [s * 8.0, 16.4, -1.4], 0.24));
+        g.add(rod(antler, 0.4, [s * 5.5, 17.2, -2.3], [s * 8.6, 19.6, -2.0], 0.22));
+        g.add(rod(antler, 0.36, [s * 5.2, 15.4, -2.1], [s * 3.6, 18.3, -1.0], 0.2));
+        var ear = pivotAt(s * 6.6, 10.6, -1.6);
+        ear.add(blob(fur, 1.5, 2.9, 0.7, s * 1.9, 0.9, 0));
+        ear.add(blob(furIn, 0.85, 2.0, 0.35, s * 1.9, 0.9, 0.5));
+        ear.children[0].rotation.z = -s * 1.05; ear.children[1].rotation.z = -s * 1.05;
+        g.add(ear);
+      }
+      out.reindeer = { group: g, update: function (S, now) {
         red.emissiveIntensity = 0.25 + 0.9 * S.jaw + 0.08 * Math.sin(now / 260);
         glow.scale.setScalar(1.6 * (1 + 0.12 * S.jaw));
-      };
-    });
-    part('nose', 'carrot', function (g) {
-      var hinge = pivotAt(nose[0], nose[1] + 0.4, nose[2] - 0.2);
-      var carrot = new THREE.Mesh(new THREE.ConeGeometry(1.15, 6.4, 20), std(0xf57c00, 0.6));
-      carrot.rotation.x = Math.PI / 2; carrot.position.z = 3.2;
-      hinge.add(carrot);
-      for (i = 0; i < 3; i++) {
-        var ring = new THREE.Mesh(new THREE.TorusGeometry(0.95 - i * 0.24, 0.05, 6, 20), std(0xd35f00, 0.7));
-        ring.position.z = 1.3 + i * 1.4; hinge.add(ring);
-      }
-      g.add(hinge);
-      return function (S, now) { hinge.rotation.y = 0.25 * S.side; hinge.rotation.x = 0.06 + 0.03 * Math.sin(now / 350); };
-    });
+      } };
+    })();
 
-    // ---------- eyes ----------
-    var eyeY = AN.eyeOuterL[1] + 0.1, eyeX = (AN.eyeOuterL[0] + AN.eyeInnerL[0]) / 2, gz = AN.noseBridge[2] + 0.9;
-    function arms(g, material, reach) {
-      for (s = -1; s <= 1; s += 2) {
-        g.add(rod(material, 0.2, [s * (eyeX + reach), eyeY + 0.5, gz], [s * 8.1, eyeY + 0.7, 1.6]));
-        g.add(rod(material, 0.2, [s * 8.1, eyeY + 0.7, 1.6], [s * 8.5, eyeY + 0.9, -5.0]));
-      }
-    }
-    part('eyes', 'glasses', function (g) {
-      var frame = std(0x16181b, 0.35), lens = std(0x9fd8ff, 0.1, { transparent: true, opacity: 0.22 });
+    // ----- disguise: glasses and a moustache -----
+    (function () {
+      g = new THREE.Group();
+      var frame = std(0x16181b, 0.35), lens = std(0x9fd8ff, 0.1, { transparent: true, opacity: 0.22 }), hair = std(0x4a2f1b, 0.85);
+      var eyeY = AN.eyeOuterL[1] + 0.1, eyeX = (AN.eyeOuterL[0] + AN.eyeInnerL[0]) / 2, gz = AN.noseBridge[2] + 0.9;
       for (s = -1; s <= 1; s += 2) {
         var rim = new THREE.Mesh(new THREE.TorusGeometry(2.25, 0.24, 12, 40), frame);
-        rim.position.set(s * eyeX, eyeY, gz); g.add(rim);
+        rim.position.set(s * eyeX, eyeY, gz);
+        g.add(rim);
         var glass = new THREE.Mesh(new THREE.CircleGeometry(2.2, 36), lens);
-        glass.position.set(s * eyeX, eyeY, gz); g.add(glass);
+        glass.position.set(s * eyeX, eyeY, gz);
+        g.add(glass);
+        g.add(rod(frame, 0.2, [s * (eyeX + 2.2), eyeY + 0.5, gz], [s * 8.1, eyeY + 0.7, 1.6]));
+        g.add(rod(frame, 0.2, [s * 8.1, eyeY + 0.7, 1.6], [s * 8.5, eyeY + 0.9, -5.0]));
       }
       g.add(rod(frame, 0.22, [-(eyeX - 2.2), eyeY + 0.3, gz], [eyeX - 2.2, eyeY + 0.3, gz]));
-      arms(g, frame, 2.2);
-    });
-    part('eyes', 'stars', function (g) {
-      function star(outer, inner) {
-        var sh = new THREE.Shape();
-        for (var k = 0; k < 10; k++) {
-          var r = (k % 2 === 0) ? outer : inner, a = Math.PI / 2 + k * Math.PI / 5;
-          if (k === 0) { sh.moveTo(r * Math.cos(a), r * Math.sin(a)); } else { sh.lineTo(r * Math.cos(a), r * Math.sin(a)); }
-        }
-        sh.closePath();
-        return sh;
-      }
-      var gold = std(0xffc928, 0.35, { side: THREE.DoubleSide }), dark = std(0x1b2230, 0.12, { side: THREE.DoubleSide });
-      var stars = [];
-      for (s = -1; s <= 1; s += 2) {
-        var holder = pivotAt(s * (eyeX + 0.15), eyeY, gz);
-        var rim = new THREE.Mesh(new THREE.ExtrudeGeometry(star(3.5, 1.75), { depth: 0.3, bevelEnabled: false }), gold);
-        rim.position.z = -0.3;
-        var lens = new THREE.Mesh(new THREE.ShapeGeometry(star(2.75, 1.38)), dark);
-        lens.position.z = 0.04;
-        holder.add(rim); holder.add(lens); holder.rotation.z = -s * 0.12;
-        g.add(holder); stars.push({ h: holder, side: s });
-      }
-      g.add(rod(gold, 0.26, [-1.5, eyeY + 0.2, gz - 0.1], [1.5, eyeY + 0.2, gz - 0.1]));
-      arms(g, gold, 2.6);
-      return function (S, now) {
-        for (var k = 0; k < stars.length; k++) { stars[k].h.scale.setScalar(1 + 0.12 * browUp(S, stars[k].side) + 0.015 * Math.sin(now / 240 + k)); }
-      };
-    });
-    part('eyes', 'patch', function (g) {
-      var cloth = std(0x101214, 0.85);
-      g.add(blob(cloth, 2.7, 2.2, 0.55, eyeX + 0.1, eyeY - 0.1, gz - 0.55));
-      g.add(rod(cloth, 0.17, [eyeX - 1.6, eyeY + 1.7, gz - 0.3], [-1.8, 7.1, 5.7]));
-      g.add(rod(cloth, 0.17, [-1.8, 7.1, 5.7], [-5.0, 9.3, 4.2]));
-      g.add(rod(cloth, 0.17, [-5.0, 9.3, 4.2], [-7.9, 10.2, -1.5]));
-      g.add(rod(cloth, 0.17, [eyeX + 2.4, eyeY + 0.5, gz - 0.9], [7.9, eyeY + 1.4, 0.8]));
-      g.add(rod(cloth, 0.17, [7.9, eyeY + 1.4, 0.8], [8.3, eyeY + 2.2, -4.5]));
-    });
-    part('eyes', 'googly', function (g) {
-      var eyes = [];
-      for (s = -1; s <= 1; s += 2) {
-        var holder = pivotAt(s * (eyeX + 0.1), eyeY + 0.2, gz - 0.2);
-        holder.add(blob(white, 2.45, 2.45, 1.1, 0, 0, 0));
-        var pupil = blob(black, 1.0, 1.0, 0.45, 0, -0.5, 0.9);
-        holder.add(pupil);
-        g.add(holder); eyes.push({ h: holder, p: pupil, side: s });
-      }
-      return function (S, now) {
-        for (var k = 0; k < eyes.length; k++) {
-          var e = eyes[k];
-          e.p.position.x = 1.1 * S.side + 0.25 * Math.sin(now / 130 + k * 1.7);
-          e.p.position.y = -0.5 + 1.1 * browUp(S, e.side) - 0.5 * S.jaw + 0.25 * Math.cos(now / 170 + k);
-          e.h.scale.set(1 + 0.15 * browUp(S, e.side), Math.max(0.12, 1 - 0.88 * blink(S, e.side)) * (1 + 0.15 * browUp(S, e.side)), 1);
-        }
-      };
-    });
-
-    // ---------- mouths ----------
-    part('mouth', 'tash', function (g) {
-      var hair = std(0x4a2f1b, 0.85);
       var tash = pivotAt(0, AN.underNose[1] - 0.75, AN.underNose[2] + 0.35);
       for (s = -1; s <= 1; s += 2) {
-        var half = blob(hair, 2.0, 0.72, 0.6, s * 1.75, -0.1, 0); half.rotation.z = -s * 0.22;
-        var tip = blob(hair, 0.85, 0.4, 0.4, s * 3.7, 0.0, -0.3); tip.rotation.z = s * 0.55;
+        var half = blob(hair, 2.0, 0.72, 0.6, s * 1.75, -0.1, 0);
+        half.rotation.z = -s * 0.22;
+        var tip = blob(hair, 0.85, 0.4, 0.4, s * 3.7, 0.0, -0.3);
+        tip.rotation.z = s * 0.55;
         tash.add(half); tash.add(tip);
       }
       g.add(tash);
-      return function (S) { tash.rotation.z = -0.25 * S.side; tash.position.y = AN.underNose[1] - 0.75 - 0.35 * S.jaw; };
-    });
-    part('mouth', 'teeth', function (g) {
-      for (s = -1; s <= 1; s += 2) {
-        var tooth = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.45, 0.3), white);
-        tooth.position.set(s * 0.44, AN.upperLip[1] - 0.75, AN.upperLip[2] + 0.75);
-        g.add(tooth);
-      }
-    });
-    part('mouth', 'tongue', function (g) {
-      var hinge = pivotAt(0, AN.lowerLip[1] - 0.5, AN.lowerLip[2] + 0.2);
-      hinge.add(blob(std(0xff7f9e, 0.35), 1.45, 2.4, 0.42, 0, -2.2, 0.2));
-      hinge.add(blob(std(0xe9627f, 0.4), 0.12, 1.9, 0.1, 0, -1.9, 0.6));
-      g.add(hinge);
-      return function (S, now) {
-        hinge.visible = S.jaw > 0.18;
-        hinge.position.y = AN.lowerLip[1] - 0.5 - 1.5 * S.jaw;
-        hinge.scale.set(1, clamp((S.jaw - 0.15) * 1.6, 0.05, 1), 1);
-        hinge.rotation.set(0.25, 0, 0.5 * S.side + 0.05 * Math.sin(now / 160));
-      };
-    });
-    part('mouth', 'fangs', function (g) {
-      var fangs = [];
-      for (s = -1; s <= 1; s += 2) {
-        var fang = new THREE.Mesh(new THREE.ConeGeometry(0.45, 2.0, 14), white);
-        fang.rotation.x = Math.PI; fang.position.set(s * 1.3, AN.upperLip[1] - 1.0, AN.upperLip[2] + 0.55);
-        g.add(fang); fangs.push(fang);
-      }
-      return function (S) { for (var k = 0; k < fangs.length; k++) { fangs[k].scale.y = 1 + 0.5 * S.jaw; fangs[k].position.y = AN.upperLip[1] - 1.0 - 0.5 * S.jaw; } };
-    });
-    part('mouth', 'beard', function (g) {
-      var fluff = std(0xffffff, 0.95);
-      var lower = new THREE.Group();
-      var lumps = [[0, -9.9, 4.7, 3.0], [2.7, -8.7, 4.0, 2.7], [4.8, -6.6, 2.6, 2.5], [6.4, -3.9, 0.8, 2.2], [7.3, -1.0, -1.0, 1.9],
-                   [0, -12.8, 4.2, 2.7], [2.1, -11.7, 3.7, 2.4], [0, -15.2, 3.9, 1.9]];
-      for (i = 0; i < lumps.length; i++) {
-        var L = lumps[i];
-        lower.add(blob(fluff, L[3], L[3], L[3] * 0.85, L[0], L[1], L[2]));
-        if (L[0] > 0) { lower.add(blob(fluff, L[3], L[3], L[3] * 0.85, -L[0], L[1], L[2])); }
-      }
-      g.add(lower);
-      var tash = pivotAt(0, AN.underNose[1] - 0.85, AN.underNose[2] + 0.4);
-      for (s = -1; s <= 1; s += 2) {
-        var half = blob(fluff, 2.3, 0.95, 0.75, s * 1.95, -0.15, 0); half.rotation.z = -s * 0.25;
-        tash.add(half);
-      }
-      g.add(tash);
-      return function (S) { lower.position.y = -1.7 * S.jaw; tash.rotation.z = -0.2 * S.side; };
-    });
+      out.disguise = { group: g, update: function (S, now) {
+        tash.rotation.z = -0.25 * S.side;
+        tash.position.y = AN.underNose[1] - 0.75 - 0.35 * S.jaw;
+      } };
+    })();
 
-    // ---------- hats and hair ----------
-    part('hat', 'crown', function (g) {
+    // ----- crown -----
+    (function () {
+      g = new THREE.Group();
       var gold = std(0xf3c230, 0.32, { metalness: 0.25 }), goldIn = std(0xb8860b, 0.6, { side: THREE.BackSide });
       var crown = pivotAt(0, 12.4, -2.6);
-      var R = 7.3, H = 2.6, pts = 9, gems = [0xd81f3c, 0x2f6fde, 0x2bb673];
-      crown.add(new THREE.Mesh(new THREE.CylinderGeometry(R, R * 0.96, H, 48, 1, true), gold));
-      crown.add(new THREE.Mesh(new THREE.CylinderGeometry(R, R * 0.96, H, 48, 1, true), goldIn));
+      var R = 7.3, H = 2.6, pts = 9;
+      var band = new THREE.Mesh(new THREE.CylinderGeometry(R, R * 0.96, H, 48, 1, true), gold);
+      var bandIn = new THREE.Mesh(new THREE.CylinderGeometry(R, R * 0.96, H, 48, 1, true), goldIn);
+      crown.add(band); crown.add(bandIn);
+      var gems = [0xd81f3c, 0x2f6fde, 0x2bb673];
       for (i = 0; i < pts; i++) {
         var a = i / pts * Math.PI * 2;
         var spike = new THREE.Mesh(new THREE.ConeGeometry(1.5, 3.4, 4), gold);
@@ -839,199 +729,33 @@ window.Vision = exports; })();
       }
       crown.rotation.x = -0.12;
       g.add(crown);
-      return function (S) { crown.position.y = 12.4 + 0.9 * Math.max(S.browUpL, S.browUpR); };
-    });
-    part('hat', 'antlers', function (g) {
-      var antler = std(0x9a6a3a, 0.8);
-      for (s = -1; s <= 1; s += 2) {
-        g.add(rod(antler, 0.62, [s * 3.3, 12.2, -1.8], [s * 5.4, 16.2, -2.2], 0.5));
-        g.add(rod(antler, 0.5, [s * 5.4, 16.2, -2.2], [s * 6.0, 20.6, -2.6], 0.3));
-        g.add(rod(antler, 0.42, [s * 4.5, 14.5, -2.0], [s * 8.0, 16.4, -1.4], 0.24));
-        g.add(rod(antler, 0.4, [s * 5.5, 17.2, -2.3], [s * 8.6, 19.6, -2.0], 0.22));
-        g.add(rod(antler, 0.36, [s * 5.2, 15.4, -2.1], [s * 3.6, 18.3, -1.0], 0.2));
-      }
-    });
-    part('hat', 'santa', function (g) {
-      var red = std(0xd3202a, 0.7), fluff = std(0xffffff, 0.95);
-      var hat = pivotAt(0, 11.6, -2.6);
-      hat.rotation.x = -0.14;
-      var trim = new THREE.Mesh(new THREE.TorusGeometry(7.2, 1.45, 14, 44), fluff);
-      trim.rotation.x = Math.PI / 2; hat.add(trim);
-      var base = new THREE.Mesh(new THREE.CylinderGeometry(4.3, 7.2, 5.4, 36), red);
-      base.position.y = 2.9; hat.add(base);
-      var flop = pivotAt(0, 5.4, 0);
-      var top = new THREE.Mesh(new THREE.ConeGeometry(4.3, 9.0, 30), red);
-      top.position.y = 4.3; flop.add(top);
-      flop.add(blob(red, 4.3, 1.6, 4.3, 0, 0, 0));
-      flop.add(blob(fluff, 1.7, 1.7, 1.7, 0, 9.1, 0));
-      hat.add(flop);
-      g.add(hat);
-      return function (S, now) {
-        flop.rotation.z = -0.95 - 0.5 * S.side + 0.07 * Math.sin(now / 420);
-        flop.rotation.x = 0.15 + 0.05 * Math.sin(now / 510);
-      };
-    });
-    part('hat', 'party', function (g) {
-      var hat = pivotAt(1.2, 12.3, -1.6);
-      hat.rotation.set(-0.1, 0, -0.22);
-      var cone = new THREE.Mesh(new THREE.ConeGeometry(3.9, 9.6, 32), std(0x1e88e5, 0.5));
-      cone.position.y = 4.8; hat.add(cone);
-      for (i = 0; i < 12; i++) {
-        var t = 0.12 + 0.72 * ((i * 5) % 12) / 12, a = i * 2.4, r = 3.9 * (1 - t) + 0.05;
-        hat.add(blob(std(RAINBOW[(i * 2) % 7], 0.4), 0.42, 0.42, 0.42, r * Math.sin(a), 9.6 * t, r * Math.cos(a)));
-      }
-      var pom = blob(std(0xfdd835, 0.6), 1.15, 1.15, 1.15, 0, 9.9, 0);
-      hat.add(pom);
-      var brim = new THREE.Mesh(new THREE.TorusGeometry(3.9, 0.3, 10, 36), std(0xfdd835, 0.5));
-      brim.rotation.x = Math.PI / 2; hat.add(brim);
-      g.add(hat);
-      return function (S, now) { pom.scale.setScalar(1.15 * (1 + 0.1 * Math.sin(now / 200))); hat.rotation.z = -0.22 - 0.2 * S.side; };
-    });
-    part('hat', 'mohawk', function (g) {
-      var spikes = [];
-      for (i = 0; i < 9; i++) {
-        var a = -0.78 + i * 0.27;
-        var holder = pivotAt(0, 2.6 + 10.2 * Math.cos(a), -3.9 - 8.6 * Math.sin(a));
-        holder.rotation.x = a;
-        var spike = new THREE.Mesh(new THREE.ConeGeometry(1.9, 7.0, 4), std(RAINBOW[i % 7], 0.55));
-        spike.scale.set(0.75, 1, 1); spike.rotation.y = Math.PI / 4; spike.position.y = 3.2;
-        holder.add(spike); g.add(holder); spikes.push(holder);
-      }
-      return function (S, now) {
-        var up = Math.max(S.browUpL, S.browUpR);
-        for (var k = 0; k < spikes.length; k++) { spikes[k].scale.y = 1 + 0.4 * up + 0.04 * Math.sin(now / 200 + k); }
-      };
-    });
-    part('hat', 'curls', function (g) {
-      var wig = new THREE.Group(), n = 0;
-      function ring(y, radius, count, from, to, size) {
-        for (var k = 0; k < count; k++) {
-          var a = (from + (to - from) * (count === 1 ? 0 : k / (count - 1))) * Math.PI / 180;
-          wig.add(blob(std(RAINBOW[(n * 3) % 7], 0.9), size, size, size, radius * Math.sin(a), y, -3.4 + radius * Math.cos(a)));
-          n++;
-        }
-      }
-      ring(4.6, 8.9, 9, 62, 298, 2.9);
-      ring(8.6, 8.4, 9, 50, 310, 3.0);
-      ring(12.0, 6.3, 9, 0, 320, 2.9);
-      ring(14.3, 2.6, 4, 0, 270, 2.7);
-      g.add(wig);
-      return function (S, now) { wig.scale.y = 1 + 0.03 * Math.sin(now / 260) + 0.06 * Math.max(S.browUpL, S.browUpR); };
-    });
-    part('hat', 'bow', function (g) {
-      var silk = std(0xff5fa2, 0.45), bow = pivotAt(4.2, 12.4, 0.6);
-      bow.rotation.set(-0.1, 0, -0.35);
-      for (s = -1; s <= 1; s += 2) {
-        var loop = new THREE.Mesh(new THREE.ConeGeometry(2.4, 4.0, 20), silk);
-        loop.scale.set(1, 1, 0.5); loop.rotation.z = s * Math.PI / 2; loop.position.x = s * 2.0;
-        bow.add(loop);
-      }
-      bow.add(blob(std(0xe0407f, 0.45), 0.95, 1.05, 0.9, 0, 0, 0.2));
-      g.add(bow);
-      return function (S, now) { bow.scale.setScalar(1 + 0.05 * Math.sin(now / 300)); };
-    });
+      out.crown = { group: g, update: function (S, now) {
+        crown.position.y = 12.4 + 0.9 * Math.max(S.browUpL, S.browUpR);
+      } };
+    })();
 
-    return P;
-  }
-
-  var CATS = ['ears', 'nose', 'eyes', 'mouth', 'hat'];
-  var TABS = [['faces', 'Faces'], ['ears', 'Ears'], ['nose', 'Nose'], ['eyes', 'Eyes'], ['mouth', 'Mouth'], ['hat', 'Hats']];
-  var NO = '🚫';
-  var ICONS = {
-    ears: [['', NO], ['pig', '🐷'], ['dog', '🐶'], ['bunny', '🐰'], ['cat', '🐱'], ['deer', '🦌'], ['mouse', '🐭']],
-    nose: [['', NO], ['pig', '🐽'], ['dog', '🐶'], ['bunny', '🐰'], ['cat', '🐱'], ['red', '🔴'], ['carrot', '🥕']],
-    eyes: [['', NO], ['glasses', '👓'], ['stars', '🤩'], ['googly', '👀'], ['patch', '☠️']],
-    mouth: [['', NO], ['tash', '🥸'], ['beard', '🎅'], ['teeth', '🦷'], ['tongue', '👅'], ['fangs', '🧛']],
-    hat: [['', NO], ['crown', '👑'], ['santa', '🎅'], ['party', '🥳'], ['antlers', '🦌'], ['mohawk', '🌈'], ['curls', '🤡'], ['bow', '🎀']]
-  };
-  // Ready-made faces. Each one is just a set of parts, so he can pick one and then swap a part.
-  var PRESETS = [
-    ['dino', '🦖', { dino: true }],
-    ['pig', '🐷', { ears: 'pig', nose: 'pig' }],
-    ['dog', '🐶', { ears: 'dog', nose: 'dog', mouth: 'tongue' }],
-    ['bunny', '🐰', { ears: 'bunny', nose: 'bunny', mouth: 'teeth' }],
-    ['cat', '🐱', { ears: 'cat', nose: 'cat' }],
-    ['reindeer', '🦌', { ears: 'deer', nose: 'red', hat: 'antlers' }],
-    ['santa', '🎅', { hat: 'santa', mouth: 'beard' }],
-    ['clown', '🤡', { hat: 'curls', nose: 'red' }],
-    ['star', '🤩', { eyes: 'stars', hat: 'mohawk' }],
-    ['disguise', '🥸', { eyes: 'glasses', mouth: 'tash' }],
-    ['pirate', '☠️', { eyes: 'patch', mouth: 'tash' }],
-    ['crown', '👑', { hat: 'crown' }],
-    ['none', '🙂', {}]
-  ];
-  var choice = { dino: true, ears: '', nose: '', eyes: '', mouth: '', hat: '' }, tab = 'faces';
-  var tabsRow = document.getElementById('tabs');
-
-  function sameAs(preset) {
-    if (!!preset.dino !== !!choice.dino) { return false; }
-    for (var k = 0; k < CATS.length; k++) { if ((preset[CATS[k]] || '') !== choice[CATS[k]]) { return false; } }
-    return true;
-  }
-
-  function applyChoice() {
-    var any = false, k, id;
-    for (k = 0; k < CATS.length; k++) {
-      for (id in parts[CATS[k]]) { parts[CATS[k]][id].group.visible = !choice.dino && choice[CATS[k]] === id; }
-      if (choice[CATS[k]]) { any = true; }
-    }
-    if (dino) { dino.root.visible = !!choice.dino; }
-    if (occluder) { occluder.visible = !choice.dino && any; }
-    look = choice.dino ? 'dino' : 'parts';
-    try { window.localStorage.setItem('emojiMirrorChoice', JSON.stringify(choice)); } catch (e) { /* storage can be switched off; the choice is then just not remembered */ }
-    drawBar();
-  }
-
-  function updateParts(S, now) {
-    for (var k = 0; k < CATS.length; k++) {
-      var p = parts[CATS[k]][choice[CATS[k]]];
-      if (p && p.update) { p.update(S, now); }
-    }
-  }
-
-  function setPreset(preset) {
-    choice.dino = !!preset.dino;
-    for (var k = 0; k < CATS.length; k++) { choice[CATS[k]] = preset[CATS[k]] || ''; }
-    applyChoice();
+    return out;
   }
 
   function setLook(id) {
-    for (var k = 0; k < PRESETS.length; k++) { if (PRESETS[k][0] === id) { setPreset(PRESETS[k][2]); return; } }
-  }
-
-  function setPart(cat, id) {
-    if (!(cat in ICONS) || (id && !parts[cat][id])) { return; }
-    choice.dino = false; choice[cat] = id;
-    applyChoice();
-  }
-
-  function drawBar() {
-    var k, b, all = tabsRow.getElementsByTagName('button');
-    for (k = 0; k < all.length; k++) {
-      var name = all[k].getAttribute('data-tab');
-      all[k].className = (name === tab ? 'on' : '') + ((name !== 'faces' && !choice.dino && choice[name]) ? ' has' : '');
-    }
-    bar.innerHTML = '';
-    function add(icon, label, on, act) {
-      b = document.createElement('button');
-      b.type = 'button'; b.textContent = icon; b.setAttribute('aria-label', label); if (on) { b.className = 'on'; }
-      b.addEventListener('click', act);
-      bar.appendChild(b);
-    }
-    if (tab === 'faces') {
-      PRESETS.forEach(function (p) { add(p[1], p[0], sameAs(p[2]), function () { setPreset(p[2]); }); });
-    } else {
-      ICONS[tab].forEach(function (it) { add(it[1], it[0] || 'none', !choice.dino && choice[tab] === it[0], function () { setPart(tab, it[0]); }); });
-    }
+    look = id;
+    if (dino) { dino.root.visible = (id === 'dino'); }
+    if (occluder) { occluder.visible = (id !== 'dino' && id !== 'none'); }
+    for (var name in features) { features[name].group.visible = (name === id); }
+    var all = bar.getElementsByTagName('button');
+    for (var k = 0; k < all.length; k++) { all[k].className = (all[k].getAttribute('data-look') === id) ? 'on' : ''; }
+    try { window.localStorage.setItem('emojiMirrorLook', id); } catch (e) { /* storage can be switched off; the choice is then just not remembered */ }
   }
 
   function buildBar() {
-    TABS.forEach(function (t) {
-      var b = document.createElement('button');
-      b.type = 'button'; b.textContent = t[1]; b.setAttribute('data-tab', t[0]);
-      b.addEventListener('click', function () { tab = t[0]; bar.scrollLeft = 0; drawBar(); });
-      tabsRow.appendChild(b);
-    });
+    for (var i = 0; i < LOOKS.length; i++) {
+      (function (item) {
+        var b = document.createElement('button');
+        b.type = 'button'; b.textContent = item.icon; b.setAttribute('data-look', item.id); b.setAttribute('aria-label', item.id);
+        b.addEventListener('click', function () { setLook(item.id); });
+        bar.appendChild(b);
+      })(LOOKS[i]);
+    }
   }
 
   // ---------- 3D scene ----------
@@ -1053,20 +777,14 @@ window.Vision = exports; })();
     follower.add(dino.root);
     occluder = buildOccluder();
     follower.add(occluder);
-    parts = buildParts();
-    for (var c in parts) { for (var name in parts[c]) { follower.add(parts[c][name].group); } }
+    features = buildFeatures();
+    for (var name in features) { follower.add(features[name].group); }
     follower.visible = false;
     scene.add(follower);
-    // start from what he last picked; an old or broken note falls back to the dinosaur
     var saved = null;
-    try { saved = JSON.parse(window.localStorage.getItem('emojiMirrorChoice') || 'null'); } catch (e) { saved = null; }
-    if (saved && typeof saved === 'object') {
-      choice.dino = !!saved.dino;
-      CATS.forEach(function (c) { choice[c] = (typeof saved[c] === 'string' && parts[c][saved[c]]) ? saved[c] : ''; });
-    }
-    applyChoice();
-    if (params.look) { setLook(params.look); }
-    if (params.mix) { params.mix.split(',').forEach(function (bit) { var kv = bit.split(':'); setPart(kv[0], kv[1] || ''); }); }
+    try { saved = window.localStorage.getItem('emojiMirrorLook'); } catch (e) { saved = null; }
+    if (params.look) { saved = params.look; }
+    setLook((saved && (saved === 'none' || saved === 'dino' || features[saved])) ? saved : 'dino');
   }
 
   // Fit the whole camera picture on screen without cropping, so nobody looks zoomed in.
@@ -1079,10 +797,9 @@ window.Vision = exports; })();
     stage.style.height = boxH + 'px';
     stage.style.left = Math.round((W - boxW) / 2) + 'px';
     var diagH = (diag.offsetHeight || 76) + 12;
-    var barTop = Math.max(34, Math.min(boxH + 38, H - diagH - 74));
+    var barTop = Math.max(0, Math.min(boxH + 4, H - diagH - 74));
     bar.style.top = barTop + 'px';
-    tabsRow.style.top = (barTop - 34) + 'px';
-    document.getElementById('snapRow').style.top = Math.max(0, Math.min(boxH - 78, barTop - 34 - 78)) + 'px';
+    document.getElementById('snapRow').style.top = Math.max(0, barTop - 80) + 'px';
     var dpr = Math.min(window.devicePixelRatio || 1, 2);
     var w = Math.max(2, Math.round(boxW * dpr)), h = Math.max(2, Math.round(boxH * dpr));
     if (threeCanvas.width !== w || threeCanvas.height !== h) { threeCanvas.width = w; threeCanvas.height = h; }
@@ -1173,7 +890,7 @@ window.Vision = exports; })();
     pop += ((faceFound ? 1 : 0) - pop) * (1 - Math.exp(-dt * (faceFound ? 18 : 24)));
     follower.visible = pop > 0.03;
     follower.scale.setScalar(Math.max(0.001, pop));
-    if (choice.dino) { poseDino(Date.now()); } else { updateParts(S, Date.now()); }
+    if (look === 'dino') { poseDino(Date.now()); } else if (features[look]) { features[look].update(S, Date.now()); }
     renderer.render(scene, camera);
     afterRender();
   }
@@ -1279,7 +996,6 @@ window.Vision = exports; })();
         startScreen.style.display = 'none';
         diag.style.display = 'block';
         bar.style.display = 'block';
-        tabsRow.style.display = 'block';
         snapRow.style.display = 'block';
         setupCapture();
         sizeCanvases();
@@ -1635,7 +1351,7 @@ window.Vision = exports; })();
       S.cheek = num('puff', 0);
       pop = 1;
       follower.visible = true; follower.scale.setScalar(1);
-      if (choice.dino) { poseDino(Date.now()); } else { updateParts(S, Date.now()); }
+      if (look === 'dino') { poseDino(Date.now()); } else if (features[look]) { features[look].update(S, Date.now()); }
       renderer.render(scene, camera);
       window.__frames = (window.__frames || 0) + 1;
       requestAnimationFrame(loop);
@@ -1648,8 +1364,6 @@ window.Vision = exports; })();
   // tap the numbers box to shrink it to one line, tap again to open it
   diag.addEventListener('click', function () { diag.className = (diag.className === 'small') ? '' : 'small'; sizeCanvases(); });
   window.__setLook = setLook;
-  window.__setPart = setPart;
-  window.__setTab = function (t) { tab = t; drawBar(); };
   if (PREVIEW) { startPreview(); } else { goButton.addEventListener('click', start); }
 })();
 </script>
