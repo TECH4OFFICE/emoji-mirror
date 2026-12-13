@@ -123,7 +123,7 @@
 <div id="ring"></div>
 
 <div id="diag" class="small">
-  <div>Trial 26. Screen: <b id="dFps">0</b> (average <b id="dAvg">0</b>). Tracker: <b id="dTrk">0</b></div>
+  <div>Trial 27. Screen: <b id="dFps">0</b> (average <b id="dAvg">0</b>). Tracker: <b id="dTrk">0</b></div>
   <div>Face: <b id="dFace">no</b>. Mouth: <b id="dMouth">0</b> (top <b id="dPeak">0</b>)</div>
   <div>Eyes: <b id="dEyes">0 / 0</b> (rest <b id="dRest">0</b>, top <b id="dTop">0</b>). Brows: <b id="dBrows">0</b>. Side: <b id="dSide">0</b></div>
   <div>Smile: <b id="dSmile">0 / 0</b>. Frown: <b id="dFrown">0 / 0</b> (rest <b id="dFrownRest">0</b>, top <b id="dFrownTop">0</b>). Corners: <b id="dCurve">0 / 0</b>. Scowl: <b id="dScowl">0</b>. Glum: <b id="dGlum">0</b></div>
@@ -169,7 +169,7 @@
 <div id="start">
   <div class="big">&#x1F996;</div>
   <h1>Emoji Mirror</h1>
-  <p>Trial 26: better fit, no gap, tongue</p>
+  <p>Trial 27: tongue that stays out</p>
   <p>The picture stays on this phone. Nothing is sent anywhere. Photos and clips stay in this page until a grown-up saves them.</p>
   <button id="go" type="button">Start</button>
 </div>
@@ -1578,17 +1578,18 @@ window.Vision = exports; })();
   // A. His mouth is open far enough to see into, and there is no dark gap anywhere down the middle of it. With the tongue in,
   //    an open mouth always shows a dark gap (the darkest row was never above 75). With the tongue out it fills the gap
   //    (86 or more in 26 readings of 27).
-  // B. Only for a chin clearly darker than the lips (stubble or a beard): a long light run that starts by the lower lip and
-  //    carries on well down the chin is a tongue lying over it, even when a wide open mouth shows a dark gap above it.
-  //    A bare chin is as light as a tongue, so B is never used on one.
+  // B. Only for a chin clearly darker than the lips (stubble or a beard), and only with the mouth properly open: a long light run
+  //    that begins inside the opening and carries on well down the chin is a tongue lying over it, even when a wide open mouth
+  //    shows a dark gap above it. A bare chin is as light as a tongue, so B is never used on one. (In Trial 26, B could start
+  //    at the lip with the mouth barely open, and his evening face test showed it firing on a big smile.)
   // "Light" is judged against his own lips, learnt whenever his mouth is shut.
-  var TR_ROWS = 11, TR_ENTER = 0.84, TR_STAY = 0.80, TR_SPREAD = 0.14, TR_RUN = 4, TR_PAST = 0.17, TR_DARK_CHIN = 0.90;
-  function tongueAmount(sc) {
+  var TR_ROWS = 11, TR_ENTER = 0.84, TR_STAY = 0.80, TR_SPREAD = 0.14, TR_RUN = 4, TR_PAST = 0.17, TR_DARK_CHIN = 0.90, TR_B_OPEN = 0.24;
+  function tongueAmount(sc, at) {
     var f = sc.__tg, b = tongueBase;
     raw.tongueOpen = f ? f.v14 : undefined; raw.tongueWould = 0; raw.tongueLight = 0; raw.tongueSmooth = 0; raw.tongueRed = 0; raw.tongueSame = 0; raw.tongueWhy = '';
     if (!f) { if (b) { b.on = false; b.run = 0; } return 0; }
     if (!b) { b = tongueBase = { lip: null, chin: null, n: 0, on: false, run: 0, seen: 0 }; }
-    var L = f.rows, i, j, v, n = 0, lo = 9, hi = 0, now = performance.now();
+    var L = f.rows, i, j, v, n = 0, lo = 9, hi = 0, now = (at === undefined) ? performance.now() : at;
     if (f.v14 < 0.05) {
       var lip = Math.max(L[0], L[1]), sum = 0, cnt = 0;
       for (i = 0; i < TR_ROWS; i++) { v = 0.05 + 0.085 * i; if (v > f.v17 + 0.10 && v < f.v17 + 0.36) { sum += L[i]; cnt++; } }
@@ -1602,11 +1603,11 @@ window.Vision = exports; })();
       if (v > 0.09 && v < f.v14 - 0.01) { n++; lo = Math.min(lo, L[i]); hi = Math.max(hi, L[i]); }
     }
     var wayA = n >= 2 && lo >= TR_ENTER * k && hi - lo <= TR_SPREAD, wayB = false;
-    if (b.chin !== null && b.lip !== null && b.chin <= TR_DARK_CHIN * b.lip && f.v14 >= 0.10) {
+    if (b.chin !== null && b.lip !== null && b.chin <= TR_DARK_CHIN * b.lip && f.v14 >= TR_B_OPEN) {
       for (i = 1; i < TR_ROWS; i++) {
         if (L[i] < 0.86 * k) { continue; }
         j = i; while (j + 1 < TR_ROWS && L[j + 1] >= 0.86 * k) { j++; }
-        if (j - i + 1 >= TR_RUN && 0.05 + 0.085 * i <= f.v14 + 0.05 && 0.05 + 0.085 * j >= f.v17 + TR_PAST) { wayB = true; }
+        if (j - i + 1 >= TR_RUN && 0.05 + 0.085 * i <= f.v14 + 0.03 && 0.05 + 0.085 * j >= f.v17 + TR_PAST) { wayB = true; }
         i = j;
       }
     }
@@ -1620,9 +1621,12 @@ window.Vision = exports; })();
     }
     raw.tongueLight = n ? lo : 0; raw.tongueSmooth = n / 100; raw.tongueRed = n ? (hi - lo) / 10 : 0; raw.tongueSame = TR_ENTER * k;
     var would = b.on ? 1 : 0;
-    // a second safety: nobody holds their tongue out most of the time, so if the test says they do, it is wrong for this face and is ignored
-    tongueRest = (tongueRest || 0) + ((would > 0.5 ? 1 : 0) - (tongueRest || 0)) * 0.004;
-    if (tongueRest > 0.7) { tongueMuted = true; } else if (tongueRest < 0.35) { tongueMuted = false; }
+    // A last safety: nobody keeps their tongue out for minutes on end, so if the test says they do, it is wrong for this face and is
+    // ignored. It is measured in real seconds (about a minute and a half of non-stop tongue), so holding a tongue out for a
+    // good long while is fine. Until Trial 27 this counted camera frames and cut in after about six seconds on a quick phone.
+    var gap = clamp((now - (b.clock || now)) / 1000, 0, 0.5); b.clock = now;
+    tongueRest = (tongueRest || 0) + ((would > 0.5 ? 1 : 0) - (tongueRest || 0)) * (1 - Math.exp(-gap / 60));
+    if (tongueRest > 0.8) { tongueMuted = true; } else if (tongueRest < 0.5) { tongueMuted = false; }
     raw.tongueWould = tongueMuted ? 0 : would;
     return TONGUE_ON ? raw.tongueWould : 0;
   }
@@ -1643,7 +1647,7 @@ window.Vision = exports; })();
   var teach = document.getElementById('teach'), teachStep = document.getElementById('teachStep'), teachText = document.getElementById('teachText'),
       teachCount = document.getElementById('teachCount'), teachCopy = document.getElementById('teachCopy'), teachClose = document.getElementById('teachClose'), teachOut = document.getElementById('teachOut');
   function testStart() {
-    testLines = ['EMLOG,26,' + trackCanvas.width + 'x' + trackCanvas.height + ',' + (cam.videoWidth || 0) + 'x' + (cam.videoHeight || 0) + ',rows' + TEST_ROWS + ',shapes' + TEST_SHAPES.length];
+    testLines = ['EMLOG,27,' + trackCanvas.width + 'x' + trackCanvas.height + ',' + (cam.videoWidth || 0) + 'x' + (cam.videoHeight || 0) + ',rows' + TEST_ROWS + ',shapes' + TEST_SHAPES.length];
     testText = ''; test = { step: -1, ready: 0, until: 0, rec: false, last: 0 };
     // show his own face during the test, then put back whatever he was wearing
     testKeep = {}; for (var k in choice) { testKeep[k] = choice[k]; }
@@ -2371,6 +2375,16 @@ window.Vision = exports; })();
   // tap the numbers box to shrink it to one line, tap again to open it
   diag.addEventListener('click', function () { diag.className = (diag.className === 'small') ? '' : 'small'; sizeCanvases(); });
   window.__setLook = setLook;
+  window.__tongueReplay = function (list) {
+    var keep = [tongueBase, tongueRest, tongueMuted], out = [];
+    tongueBase = null; tongueRest = 0; tongueMuted = false;
+    for (var i = 0; i < list.length; i++) {
+      var shown = tongueAmount({ __tg: { open: 0, rows: list[i][0], v14: list[i][1], v17: list[i][2] } }, list[i][3]);
+      out.push((shown ? '1' : '0') + (raw.tongueWhy || '') + (tongueMuted ? 'M' : ''));
+    }
+    tongueBase = keep[0]; tongueRest = keep[1]; tongueMuted = keep[2];
+    return out;
+  };
   window.__shoot = function () { snapBtn.click(); };
   window.__setPart = setPart;
   window.__setTab = function (t) { tab = t; drawBar(); };
