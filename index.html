@@ -109,11 +109,11 @@
 <div id="ring"></div>
 
 <div id="diag" class="small">
-  <div>Trial 22. Screen: <b id="dFps">0</b> (average <b id="dAvg">0</b>). Tracker: <b id="dTrk">0</b></div>
+  <div>Trial 23. Screen: <b id="dFps">0</b> (average <b id="dAvg">0</b>). Tracker: <b id="dTrk">0</b></div>
   <div>Face: <b id="dFace">no</b>. Mouth: <b id="dMouth">0</b> (top <b id="dPeak">0</b>)</div>
   <div>Eyes: <b id="dEyes">0 / 0</b> (rest <b id="dRest">0</b>, top <b id="dTop">0</b>). Brows: <b id="dBrows">0</b>. Side: <b id="dSide">0</b></div>
   <div>Smile: <b id="dSmile">0 / 0</b>. Frown: <b id="dFrown">0 / 0</b> (rest <b id="dFrownRest">0</b>, top <b id="dFrownTop">0</b>). Corners: <b id="dCurve">0 / 0</b>. Glum: <b id="dGlum">0</b></div>
-  <div>Tongue test: open <b id="dTongueOpen">0</b>, low <b id="dTongueLow">0</b>, all <b id="dTongue">0</b>, would show <b id="dTongueWould">0</b>. <b id="dTongueOn">Off</b></div>
+  <div>Tongue: <b id="dTongueWould">0</b>. Open <b id="dTongueOpen">0</b>, lighter <b id="dTongueLight">0</b>, smoother <b id="dTongueSmooth">0</b>, redder <b id="dTongueRed">0</b>, same <b id="dTongueSame">0</b>, chin <b id="dTongueChin">?</b>. <b id="dTongueOn">On</b></div>
   <div>Camera: <b id="dCam">?</b>. Mode: <b id="dMode">?</b>. Album: <b id="dAlbum">0</b>. Clips: <b id="dClip">?</b></div>
 </div>
 
@@ -154,7 +154,7 @@
 <div id="start">
   <div class="big">&#x1F996;</div>
   <h1>Emoji Mirror</h1>
-  <p>Trial 22: no tongue</p>
+  <p>Trial 23: tongue follows your tongue</p>
   <p>The picture stays on this phone. Nothing is sent anywhere. Photos and clips stay in this page until a grown-up saves them.</p>
   <button id="go" type="button">Start</button>
 </div>
@@ -229,7 +229,7 @@ window.Vision = exports; })();
   var params = {};
   location.search.replace(/[?&]([^=&]+)=([^&]*)/g, function (m, k, v) { params[k] = v; });
   var PREVIEW = !!params.preview;
-  var TONGUE_ON = params.realtongue === '1' || PREVIEW;      // the tongue stays off unless switched on for testing
+  var TONGUE_ON = params.realtongue !== '0';                  // add ?realtongue=0 to the address to switch the tongue off
 
   var renderer, scene, camera, follower, landmarker = null;
   var look = 'dino', parts = null, occluder = null;
@@ -259,12 +259,12 @@ window.Vision = exports; })();
   function keep(c) {
     c.S = S; c.T = T; c.follower = follower; c.heads = heads; c.headOrder = headOrder; c.head = head; c.parts = parts; c.occluder = occluder;
     c.filters = filters; c.lastPoseTime = lastPoseTime; c.haveTarget = haveTarget; c.targetPos = targetPos; c.targetQuat = targetQuat;
-    c.eyeRest = eyeRest; c.eyeTop = eyeTop; c.frownRest = frownRest; c.frownTop = frownTop; c.curveRest = curveRest; c.tongueRest = tongueRest; c.tongueMuted = tongueMuted; c.mouthPeak = mouthPeak; c.mouthNow = mouthNow; c.raw = raw; c.pop = pop; c.faceFound = faceFound;
+    c.eyeRest = eyeRest; c.eyeTop = eyeTop; c.frownRest = frownRest; c.frownTop = frownTop; c.curveRest = curveRest; c.tongueRest = tongueRest; c.tongueMuted = tongueMuted; c.tongueBase = tongueBase; c.mouthPeak = mouthPeak; c.mouthNow = mouthNow; c.raw = raw; c.pop = pop; c.faceFound = faceFound;
   }
   function bring(c) {
     S = c.S; T = c.T; follower = c.follower; heads = c.heads; headOrder = c.headOrder; head = c.head; parts = c.parts; occluder = c.occluder;
     filters = c.filters; lastPoseTime = c.lastPoseTime; haveTarget = c.haveTarget; targetPos = c.targetPos; targetQuat = c.targetQuat;
-    eyeRest = c.eyeRest; eyeTop = c.eyeTop; frownRest = c.frownRest; frownTop = c.frownTop; curveRest = c.curveRest; tongueRest = c.tongueRest; tongueMuted = !!c.tongueMuted; mouthPeak = c.mouthPeak; mouthNow = c.mouthNow; raw = c.raw; pop = c.pop; faceFound = c.faceFound;
+    eyeRest = c.eyeRest; eyeTop = c.eyeTop; frownRest = c.frownRest; frownTop = c.frownTop; curveRest = c.curveRest; tongueRest = c.tongueRest; tongueMuted = !!c.tongueMuted; tongueBase = c.tongueBase || null; mouthPeak = c.mouthPeak; mouthNow = c.mouthNow; raw = c.raw; pop = c.pop; faceFound = c.faceFound;
   }
   function swapIn() { keep(mine); bring(theirs); second = true; }
   function swapOut() { keep(theirs); bring(mine); second = false; }
@@ -1351,73 +1351,88 @@ window.Vision = exports; })();
   var FROWN_FROM = num('ff', 0.010), FROWN_FULL = num('ft', 0.034);     // in eye-widths: about 1 mm to start, 3 mm for a full frown
 
   // ---------- is his tongue out? ----------
-  // The tracker has no reading for the tongue. Twice now a guess has been wrong on a real face, so the rule is:
-  // THE ANIMAL HAS NO TONGUE unless this is switched on with ?realtongue=1 for testing.
-  // The test below still runs and shows its numbers on the bottom lines, so it can be set from real pictures before it is trusted.
-  // It only looks inside the open mouth: the lower part of the opening, where the bottom teeth or the dark of the mouth
-  // should be, has to be filled with something redder than his skin and nearly as well lit.
-  var tonguePx = null, tongueBox = { x: 0, y: 0, w: 0, h: 0 };
+  // The tracker has no reading for the tongue, so the page works it out from the camera picture, on the phone.
+  // This version was set on real photographs (mouth shut, mouth wide open with the tongue in, tongue out), not on guesses.
+  //
+  // While his mouth is SHUT the page learns what the patch under his lower lip looks like: that is his chin, stubbly or bare.
+  // When his mouth is open it looks at the same patch again. A tongue is lying over it if the top of the patch is now
+  //   on a stubbly chin: clearly lighter (or redder) AND clearly smoother than his chin was,
+  //   on a bare chin:    clearly redder than his chin was,
+  // and the bottom of the patch looks like the same stuff as the top (one tongue, all the way down).
+  // A tongue that is only seen inside an open mouth changes nothing under the lip, so it does not count.
+  // Light and redness are measured against his own nose in the same picture, so a change in the room's light does not fool it.
+  var TG_ROWS = 8, TG_COLS = 13, TG_END = 0.92;
+  var tonguePx = null, tongueBox = { x: 0, y: 0, w: 0, h: 0 }, tongueMuted = false;
   function tonguePixel(qx, qy, out) {
     var x = Math.round(qx) - tongueBox.x, y = Math.round(qy) - tongueBox.y;
     if (x < 0 || y < 0 || x >= tongueBox.w || y >= tongueBox.h) { return false; }
-    var k = (y * tongueBox.w + x) * 4;
-    out.r = tonguePx[k]; out.g = tonguePx[k + 1]; out.b = tonguePx[k + 2];
-    out.red = (out.r - out.g) / (out.r + out.g + out.b + 1);
-    out.lum = 0.3 * out.r + 0.59 * out.g + 0.11 * out.b;
+    var k = (y * tongueBox.w + x) * 4, r = tonguePx[k], g = tonguePx[k + 1], bl = tonguePx[k + 2];
+    out.red = (r - g) / (r + g + bl + 1);
+    out.lum = 0.3 * r + 0.59 * g + 0.11 * bl;
     return true;
   }
-  function median(list) { list.sort(function (a, b) { return a - b; }); return list.length ? list[(list.length - 1) >> 1] : 0; }
+  function median(list) { list.sort(function (a, b) { return a - b; }); var n = list.length; return n ? (n % 2 ? list[(n - 1) >> 1] : (list[n / 2 - 1] + list[n / 2]) / 2) : 0; }
   function tongueLook(lm, out) {
     var W = trackCanvas.width, H = trackCanvas.height;
     var ax = (lm[291].x - lm[61].x) * W, ay = (lm[291].y - lm[61].y) * H, mw = Math.sqrt(ax * ax + ay * ay);
-    if (mw < 12) { return; }                                         // face too small in the picture to judge colour
+    if (mw < 16) { return; }                                         // face too small in the picture to judge
     ax /= mw; ay /= mw;
     var ox = lm[13].x * W, oy = lm[13].y * H, dx = lm[152].x * W - ox, dy = lm[152].y * H - oy, len = Math.sqrt(dx * dx + dy * dy) || 1;      // upper lip down to the chin
-    var tx = lm[0].x * W, ty = lm[0].y * H;                                                                                                   // top of the upper lip
-    var openH = ((lm[14].x * W - ox) * dx + (lm[14].y * H - oy) * dy) / len;                                                                 // how far apart the lips are, in pixels
     var ex = dx / len, ey = dy / len;
-    var pad = 0.7 * mw, x0 = Math.max(0, Math.floor(Math.min(ox, ox + dx, tx) - pad)), x1 = Math.min(W, Math.ceil(Math.max(ox, ox + dx, tx) + pad));
-    var y0 = Math.max(0, Math.floor(Math.min(oy, oy + dy, ty) - 4)), y1 = Math.min(H, Math.ceil(Math.max(oy, oy + dy, ty) + 4));
+    var v17 = ((lm[17].x * W - ox) * ex + (lm[17].y * H - oy) * ey) / len;                // where the bottom of the lower lip is on that line
+    var open = ((lm[14].x * W - ox) * ex + (lm[14].y * H - oy) * ey) / mw;               // how far apart the lips are
+    // one small block of the picture that covers the nose, mouth and chin
+    var NOSE = [4, 5, 195, 197], i, j, k, x0 = ox, x1 = ox, y0 = oy, y1 = oy, nx, ny;
+    for (i = 0; i < NOSE.length; i++) { nx = lm[NOSE[i]].x * W; ny = lm[NOSE[i]].y * H; x0 = Math.min(x0, nx); x1 = Math.max(x1, nx); y0 = Math.min(y0, ny); y1 = Math.max(y1, ny); }
+    x0 = Math.min(x0, ox + dx); x1 = Math.max(x1, ox + dx); y0 = Math.min(y0, oy + dy); y1 = Math.max(y1, oy + dy);
+    var pad = 0.3 * mw + 4;
+    x0 = Math.max(0, Math.floor(x0 - pad)); x1 = Math.min(W, Math.ceil(x1 + pad)); y0 = Math.max(0, Math.floor(y0 - 4)); y1 = Math.min(H, Math.ceil(y1 + 4));
     if (x1 - x0 < 8 || y1 - y0 < 8) { return; }
     tongueBox.x = x0; tongueBox.y = y0; tongueBox.w = x1 - x0; tongueBox.h = y1 - y0;
     tonguePx = trackCtx.getImageData(x0, y0, tongueBox.w, tongueBox.h).data;
-    var p = {}, i, j, v, u, reds = [], lums = [];
-    var SV = [0.55, 0.65, 0.75, 0.85], SU = [-0.62, -0.52, 0.52, 0.62];                      // his skin: either side of the chin
-    for (i = 0; i < SV.length; i++) { for (j = 0; j < SU.length; j++) {
-      if (tonguePixel(ox + dx * SV[i] + ax * mw * SU[j], oy + dy * SV[i] + ay * mw * SU[j], p)) { reds.push(p.red); lums.push(p.lum); }
-    } }
-    if (reds.length < 8) { return; }
-    var skinRed = median(reds), skinLum = median(lums);
-    reds = [];
-    var LV = [0.35, 0.55, 0.75], LU = [-0.2, -0.1, 0, 0.1, 0.2];                             // his upper lip, ignoring any of it in deep shadow
-    for (i = 0; i < LV.length; i++) { for (j = 0; j < LU.length; j++) {
-      if (tonguePixel(tx + (ox - tx) * LV[i] + ax * mw * LU[j], ty + (oy - ty) * LV[i] + ay * mw * LU[j], p) && p.lum > 0.45 * skinLum) { reds.push(p.red); }
-    } }
-    var gap = reds.length >= 5 ? median(reds) - skinRed : 0;
-    var need = clamp(0.7 * gap, 0.035, 0.05);                                                // how much redder than his skin a spot must be to count
-    var ROWS = 10, COLS = 5, flags = [], pink = 0, low = 0;
-    for (i = 0; i < ROWS; i++) {
-      v = 0.15 + 0.70 * (i + 0.5) / ROWS; reds = []; lums = [];                             // keep clear of both lips
-      for (j = 0; j < COLS; j++) {
-        u = -0.13 + 0.26 * j / (COLS - 1);
-        if (tonguePixel(ox + ex * openH * v + ax * mw * u, oy + ey * openH * v + ay * mw * u, p)) { reds.push(p.red - skinRed); lums.push(p.lum); }
+    var p = {}, reds = [], lums = [];
+    for (i = 0; i < NOSE.length; i++) { for (j = -2; j <= 2; j += 2) { for (k = -2; k <= 2; k += 2) {
+      if (tonguePixel(lm[NOSE[i]].x * W + j, lm[NOSE[i]].y * H + k, p)) { reds.push(p.red); lums.push(p.lum); }
+    } } }
+    if (lums.length < 24) { return; }
+    var noseLight = median(lums), noseRed = median(reds);
+    var v0 = v17 + 0.15 * (1 - v17), rowL = [], rowR = [], rowG = [], v, u, sumL, sumR, sumD, last;
+    for (i = 0; i < TG_ROWS; i++) {
+      v = v0 + (TG_END - v0) * (i + 0.5) / TG_ROWS; sumL = 0; sumR = 0; sumD = 0; last = 0;
+      for (j = 0; j < TG_COLS; j++) {
+        u = -0.2 + 0.4 * j / (TG_COLS - 1);
+        if (!tonguePixel(ox + ex * len * v + ax * mw * u, oy + ey * len * v + ay * mw * u, p)) { return; }
+        sumL += p.lum; sumR += p.red; if (j) { sumD += Math.abs(p.lum - last); } last = p.lum;
       }
-      flags[i] = reds.length >= 3 && median(reds) > need && median(lums) > 0.70 * skinLum;
-      if (flags[i]) { pink++; if (i >= ROWS - 4) { low++; } }
+      rowL[i] = (sumL / TG_COLS) / noseLight; rowR[i] = sumR / TG_COLS - noseRed; rowG[i] = (sumD / (TG_COLS - 1)) / (sumL / TG_COLS + 1);
     }
-    out.__tongueOpen = openH / mw; out.__tongueAll = pink / ROWS; out.__tongueLow = low / 4;
+    var h = TG_ROWS / 2;
+    out.__tg = { open: open, tL: median(rowL.slice(0, h)), tR: median(rowR.slice(0, h)), tG: median(rowG.slice(0, h)),
+                 lL: median(rowL.slice(h)), lR: median(rowR.slice(h)), lG: median(rowG.slice(h)) };
   }
   function tongueAmount(sc) {
-    raw.tongueOpen = sc.__tongueOpen; raw.tongueAll = sc.__tongueAll; raw.tongueLow = sc.__tongueLow; raw.tongueWould = 0;
-    if (sc.__tongueOpen === undefined) { return 0; }
-    var would = smoothstep(0.12, 0.22, sc.__tongueOpen) * smoothstep(0.5, 0.9, sc.__tongueLow) * smoothstep(0.4, 0.65, sc.__tongueAll);
-    // a second safety: nobody holds their tongue out most of the time, so if the test says they do, the test is wrong for this face and is ignored
+    var f = sc.__tg, b = tongueBase;
+    raw.tongueOpen = f ? f.open : undefined; raw.tongueWould = 0; raw.tongueLight = 0; raw.tongueSmooth = 0; raw.tongueRed = 0; raw.tongueSame = 0;
+    if (!f) { return 0; }
+    // learn the look of his chin only while his mouth is shut
+    if (f.open < 0.08) {
+      if (!b) { b = tongueBase = { tL: f.tL, tR: f.tR, tG: f.tG, lL: f.lL, lR: f.lR, lG: f.lG, n: 1 }; }
+      else { var m = 0.2; b.tL += (f.tL - b.tL) * m; b.tR += (f.tR - b.tR) * m; b.tG += (f.tG - b.tG) * m; b.lL += (f.lL - b.lL) * m; b.lR += (f.lR - b.lR) * m; b.lG += (f.lG - b.lG) * m; b.n++; }
+    }
+    if (!b || b.n < 3) { return 0; }                                 // until his mouth has been seen shut, there is nothing to compare with
+    var lighter = f.tL / b.tL - 1, redder = f.tR - b.tR, smoother = 1 - f.tG / b.tG;
+    var sL = smoothstep(0.15, 0.25, lighter), sR = smoothstep(0.05, 0.08, redder);
+    var top = b.tG > 0.035 ? Math.min(smoothstep(0.25, 0.5, smoother), Math.max(sL, sR)) : sR;
+    var same = 1 - Math.max(smoothstep(0.12, 0.22, Math.abs(f.lL / f.tL - 1)), smoothstep(0.03, 0.06, Math.abs(f.lR - f.tR)), smoothstep(0.8, 2.0, (f.lG + 0.01) / (f.tG + 0.01) - 1));
+    var would = smoothstep(0.09, 0.15, f.open) * smoothstep(0.5, 0.9, Math.min(top, same));
+    raw.tongueLight = lighter; raw.tongueSmooth = smoother; raw.tongueRed = redder; raw.tongueSame = same;
+    // a second safety: nobody holds their tongue out most of the time, so if the test says they do, it is wrong for this face and is ignored
     tongueRest = (tongueRest || 0) + ((would > 0.5 ? 1 : 0) - (tongueRest || 0)) * 0.004;
     if (tongueRest > 0.7) { tongueMuted = true; } else if (tongueRest < 0.35) { tongueMuted = false; }
     raw.tongueWould = tongueMuted ? 0 : would;
     return TONGUE_ON ? raw.tongueWould : 0;
   }
-  var tongueMuted = false;
+  var tongueBase = null;
 
   // How high each corner of the mouth sits against the middle of the lips, measured in the head's own upright,
   // so tipping or turning the head does not look like a frown. The unit is the distance between the outer corners of the eyes.
@@ -1512,10 +1527,13 @@ window.Vision = exports; })();
       document.getElementById('dCurve').textContent = Math.round((raw.dropL || 0) * 1000) + ' / ' + Math.round((raw.dropR || 0) * 1000);
       document.getElementById('dGlum').textContent = Math.round(Math.max(S.frownL, S.frownR) * 100);
       document.getElementById('dTongueOpen').textContent = raw.tongueOpen === undefined ? '?' : Math.round(raw.tongueOpen * 100);
-      document.getElementById('dTongueLow').textContent = Math.round((raw.tongueLow || 0) * 100);
-      document.getElementById('dTongue').textContent = Math.round((raw.tongueAll || 0) * 100);
+      document.getElementById('dTongueLight').textContent = Math.round((raw.tongueLight || 0) * 100);
+      document.getElementById('dTongueSmooth').textContent = Math.round((raw.tongueSmooth || 0) * 100);
+      document.getElementById('dTongueRed').textContent = Math.round((raw.tongueRed || 0) * 1000);
+      document.getElementById('dTongueSame').textContent = Math.round((raw.tongueSame || 0) * 100);
       document.getElementById('dTongueWould').textContent = Math.round((raw.tongueWould || 0) * 100);
-      document.getElementById('dTongueOn').textContent = TONGUE_ON ? 'Switched on' : 'Switched off';
+      document.getElementById('dTongueChin').textContent = !tongueBase || tongueBase.n < 3 ? 'not learnt yet' : (tongueBase.tG > 0.035 ? 'stubbly' : 'bare');
+      document.getElementById('dTongueOn').textContent = TONGUE_ON ? (tongueMuted ? 'Muted' : 'On') : 'Switched off';
     }
   }
 
@@ -1547,13 +1565,13 @@ window.Vision = exports; })();
     if (b >= 0 && !theirs) { makeSecond(); }
     if (theirs) {
       swapIn();
-      if (b >= 0 && !faceFound) { eyeRest = { L: null, R: null }; eyeTop = { L: 0, R: 0 }; frownRest = { L: null, R: null }; frownTop = { L: 0, R: 0 }; curveRest = { L: null, R: null }; tongueRest = null; mouthPeak = 0; }      // someone new: learn their face afresh
+      if (b >= 0 && !faceFound) { eyeRest = { L: null, R: null }; eyeTop = { L: 0, R: 0 }; frownRest = { L: null, R: null }; frownTop = { L: 0, R: 0 }; curveRest = { L: null, R: null }; tongueRest = null; tongueBase = null; tongueMuted = false; mouthPeak = 0; }      // someone new: learn their face afresh
       if (b >= 0 && theirs.stale) { dress(); theirs.stale = false; }
       feed(res, b);
       swapOut();
     }
     trackFrames++;
-    window.__live = { found: faceFound, faces: n, ms: trackMs / trackN, S: S, T: T, drop: [raw.dropL, raw.dropR], tongue: [raw.tongueOpen, raw.tongueLow, raw.tongueAll, raw.tongueWould], tongueOn: TONGUE_ON, rest: [curveRest.L, curveRest.R], scores: scores, scale: raw.scale, pos: follower.position.toArray(), rot: [follower.rotation.x, follower.rotation.y, follower.rotation.z],
+    window.__live = { found: faceFound, faces: n, ms: trackMs / trackN, S: S, T: T, drop: [raw.dropL, raw.dropR], tongue: [raw.tongueOpen, raw.tongueLight, raw.tongueSmooth, raw.tongueRed, raw.tongueSame, raw.tongueWould], tongueOn: TONGUE_ON, tongueBase: tongueBase, rest: [curveRest.L, curveRest.R], scores: scores, scale: raw.scale, pos: follower.position.toArray(), rot: [follower.rotation.x, follower.rotation.y, follower.rotation.z],
                       second: theirs ? { found: theirs.faceFound, pos: theirs.follower.position.toArray(), shown: theirs.follower.visible } : null };
   }
 
